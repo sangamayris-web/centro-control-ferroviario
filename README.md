@@ -1,2 +1,2 @@
-# centro-control-ferroviario
-Centro de control ferroviario con IA Agéntica para la red española
+# Centro-control-ferroviario
+Centro de control ferroviario con IA agéntica para la red española
