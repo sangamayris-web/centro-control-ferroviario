@@ -1,0 +1,16 @@
+[project]
+name = "centro-control-ferroviario"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"*.ipynb" = ["E402", "F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
