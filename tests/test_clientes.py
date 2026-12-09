@@ -25,3 +25,12 @@ def test_limpiar_flota_quita_sin_coordenadas_y_duplicados():
     limpio = limpiar_flota(df)
     assert list(limpio["id"]) == ["A", "C"]
     assert limpio["delayMinutes"].min() >= 0
+
+
+def test_extraer_lista_clave_desconocida():
+    datos = {"generatedAt": "x", "otra": [{"id": 1}], "attribution": "Renfe"}
+    assert extraer_lista(datos) == [{"id": 1}]
+
+
+def test_extraer_lista_ignora_listas_de_texto():
+    assert extraer_lista({"arrivals": ["00622", "04140"]}) == []
