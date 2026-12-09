@@ -11,7 +11,8 @@ interfaz con mapa y chat, y monitorización.
 ```
 src/
   config.py        configuración (lee .env)
-  ingest/          descarga y limpieza de datos
+  db.py            conexión a PostgreSQL
+  ingest/          descarga, limpieza y ETL a PostgreSQL
   agents/          agente de IA (paso 2)
   rag/             búsqueda en documentos (paso 2)
   ui/              interfaz Streamlit (paso 3)
@@ -31,6 +32,17 @@ pip install -r requirements.txt
 copy .env.example .env
 pytest
 ```
+
+## Base de datos (PostgreSQL en Docker)
+
+```powershell
+docker compose up -d          # arranca PostgreSQL
+python -m src.ingest.etl      # descarga, limpia y guarda los datos
+docker compose down           # para PostgreSQL (los datos se conservan)
+```
+
+Tablas: `posiciones` (flota en tiempo real), `retrasos` (trenes con 5 min o más) e
+`incidencias` (avisos de ADIF). Cada ejecución del ETL añade una foto con su hora (`cargado_en`).
 
 ## Fuentes de datos y atribución
 
