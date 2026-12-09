@@ -7,12 +7,15 @@ Ejecutar desde la carpeta del proyecto (con Docker y Ollama encendidos):
     python -m src.agents.agente
 """
 
+import json
 import os
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain_core.messages import ToolMessage
 from langchain_ollama import ChatOllama
 
+from src.agents.guardrails import filtrar_salida, normalizar, revisar_entrada
 from src.agents.herramientas import HERRAMIENTAS
 
 load_dotenv()
@@ -21,10 +24,11 @@ INSTRUCCIONES = """Eres el asistente del centro de control ferroviario de Españ
 Respondes SIEMPRE en español, de forma breve y clara.
 
 CÓMO TRABAJAS:
-- Para cualquier dato de trenes, retrasos o incidencias, usa las herramientas.
-- Nunca inventes números, trenes ni incidencias: usa solo lo que devuelven las herramientas.
-- Si una herramienta no devuelve datos, dilo con sinceridad.
-- Indica la hora de la última carga de datos cuando sea útil.
+- Para datos de trenes, retrasos o incidencias en tiempo real, usa las herramientas de datos.
+- Para derechos de los viajeros, indemnizaciones, protocolos o significado de términos,
+  usa la herramienta buscar_normativa y responde SOLO con lo que digan esos documentos.
+- Nunca inventes números, trenes, porcentajes ni incidencias.
+- Si las herramientas no devuelven datos, dilo con sinceridad.
 
 LÍMITES:
 - Solo hablas de la red ferroviaria y de los datos de este centro de control.
@@ -51,6 +55,64 @@ def crear_agente(modelo=None):
     )
 
 
+# Palabras que indican una pregunta sobre normativa, derechos o protocolos (no datos en vivo).
+TEMAS_DOCUMENTOS = [
+    "devuel",
+    "devolu",
+    "indemniz",
+    "reembols",
+    "compens",
+    "derecho",
+    "reclam",
+    "protocolo",
+    "nivel de alerta",
+    "niveles de alerta",
+    "normativa",
+    "reglamento",
+    "que es",
+    "que significa",
+    "glosario",
+    "movilidad reducida",
+    "discapacidad",
+    "puntualidad",
+    "plazo",
+]
+
+INSTRUCCIONES_RAG = """Eres el asistente del centro de control ferroviario de España.
+Responde en español, de forma breve, usando SOLO la información de los DOCUMENTOS.
+Lee TODOS los documentos antes de responder: la respuesta puede estar en cualquiera.
+Si los documentos no contienen la respuesta, di que no tienes esa información.
+No inventes porcentajes, plazos ni datos."""
+
+
+def es_pregunta_de_documentos(pregunta: str) -> bool:
+    """Router: decide si la pregunta se responde con documentos (RAG) o con datos en vivo."""
+    texto = normalizar(pregunta)
+    return any(tema in texto for tema in TEMAS_DOCUMENTOS)
+
+
+def responder_con_documentos(modelo, pregunta: str) -> dict:
+    """RAG clásico: 1) buscar fragmentos, 2) dárselos al modelo, 3) responder con ellos."""
+    from src.rag import almacen  # ChromaDB solo se carga si hace falta
+
+    fragmentos = almacen.buscar(pregunta, k=4)
+    contexto = "\n\n".join(
+        f"[{i}] {f['titulo']} - {f.get('apartado') or ''}\n{f['texto']}"
+        for i, f in enumerate(fragmentos, start=1)
+    )
+    mensajes = [
+        {"role": "system", "content": INSTRUCCIONES_RAG},
+        {"role": "user", "content": f"DOCUMENTOS:\n{contexto}\n\nPREGUNTA: {pregunta}"},
+    ]
+    respuesta = modelo.invoke(mensajes).content
+    fuentes = []
+    for f in fragmentos:
+        cita = f"{f.get('titulo')} ({f.get('fuente')}, consultado {f.get('consultado')})"
+        if cita not in fuentes:
+            fuentes.append(cita)
+    return {"respuesta": respuesta, "herramientas": ["buscar_normativa"], "fuentes": fuentes}
+
+
 def herramientas_usadas(mensajes) -> list[str]:
     """Devuelve los nombres de las herramientas que el agente llamó."""
     nombres = []
@@ -60,18 +122,59 @@ def herramientas_usadas(mensajes) -> list[str]:
     return nombres
 
 
-def preguntar(agente, pregunta: str) -> dict:
-    """Envía una pregunta al agente y devuelve la respuesta y las herramientas usadas."""
-    resultado = agente.invoke({"messages": [{"role": "user", "content": pregunta}]})
-    mensajes = resultado["messages"]
+def fuentes_citadas(mensajes) -> list[str]:
+    """Saca las fuentes de los documentos que devolvió buscar_normativa (sin repetir)."""
+    fuentes = []
+    for mensaje in mensajes:
+        if isinstance(mensaje, ToolMessage) and mensaje.name == "buscar_normativa":
+            try:
+                fragmentos = json.loads(mensaje.content)
+            except (TypeError, ValueError):
+                continue
+            for f in fragmentos if isinstance(fragmentos, list) else []:
+                cita = f"{f.get('titulo')} ({f.get('fuente')}, consultado {f.get('consultado')})"
+                if cita not in fuentes:
+                    fuentes.append(cita)
+    return fuentes
+
+
+def preguntar(agente, pregunta: str, modelo=None) -> dict:
+    """Pasa la pregunta por los guardrails y la responde:
+    - preguntas de normativa/derechos/protocolos -> RAG directo (si se pasa el modelo),
+    - el resto -> agente con herramientas de datos en vivo.
+    Devuelve la respuesta, las herramientas usadas y las fuentes citadas."""
+    revision = revisar_entrada(pregunta)
+    if not revision["permitida"]:
+        # Ni siquiera se llama a la IA: más rápido y más seguro.
+        return {
+            "respuesta": revision["respuesta"],
+            "herramientas": [],
+            "fuentes": [],
+            "bloqueada": revision["motivo"],
+        }
+
+    if modelo is not None and es_pregunta_de_documentos(pregunta):
+        resultado = responder_con_documentos(modelo, pregunta)
+        herramientas, fuentes = resultado["herramientas"], resultado["fuentes"]
+        respuesta = filtrar_salida(resultado["respuesta"])
+    else:
+        mensajes = agente.invoke({"messages": [{"role": "user", "content": pregunta}]})["messages"]
+        herramientas, fuentes = herramientas_usadas(mensajes), fuentes_citadas(mensajes)
+        respuesta = filtrar_salida(mensajes[-1].content)
+    if fuentes:
+        # La cita la añade el código, así nunca se olvida aunque el modelo no la escriba.
+        respuesta += "\n\nFuentes:\n" + "\n".join(f"- {f}" for f in fuentes)
     return {
-        "respuesta": mensajes[-1].content,
-        "herramientas": herramientas_usadas(mensajes),
+        "respuesta": respuesta,
+        "herramientas": herramientas,
+        "fuentes": fuentes,
+        "bloqueada": None,
     }
 
 
 def main() -> None:
-    agente = crear_agente()
+    modelo = crear_modelo()
+    agente = crear_agente(modelo)
     print("Centro de control ferroviario. Escribe tu pregunta (o 'salir').")
     while True:
         pregunta = input("\nTú: ").strip()
@@ -79,8 +182,13 @@ def main() -> None:
             break
         if not pregunta:
             continue
-        resultado = preguntar(agente, pregunta)
-        print(f"\n[herramientas usadas: {', '.join(resultado['herramientas']) or 'ninguna'}]")
+        resultado = preguntar(agente, pregunta, modelo)
+        if resultado["bloqueada"]:
+            print(
+                f"\n[guardrail: pregunta bloqueada ({resultado['bloqueada']}), no se llamó a la IA]"
+            )
+        else:
+            print(f"\n[herramientas usadas: {', '.join(resultado['herramientas']) or 'ninguna'}]")
         print(f"Agente: {resultado['respuesta']}")
 
 

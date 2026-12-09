@@ -1,4 +1,4 @@
-"""Herramientas (tools) del agente: funciones que consultan la base de datos PostgreSQL.
+"""Herramientas (tools) del agente: consultas a PostgreSQL y búsqueda en documentos (RAG).
 
 El modelo de IA NO escribe SQL. Solo puede llamar a estas funciones, que tienen
 consultas fijas y parametrizadas. Así el agente no puede borrar ni modificar datos
@@ -137,10 +137,24 @@ def incidencias_actuales(nivel: str = "todas") -> str:
     return a_json(consultar(sql, params))
 
 
+@tool
+def buscar_normativa(pregunta: str) -> str:
+    """Busca en los documentos de normativa y protocolos: derechos de los viajeros,
+    indemnizaciones por retraso (Renfe y Unión Europea), protocolo de alertas del
+    centro de control y glosario de tipos de tren. Devuelve fragmentos con su fuente."""
+    from src.rag.almacen import buscar  # se importa aquí para no cargar ChromaDB si no se usa
+
+    fragmentos = buscar(pregunta, k=4)
+    if not fragmentos:
+        return json.dumps({"error": "No hay documentos sobre eso."}, ensure_ascii=False)
+    return json.dumps(fragmentos, ensure_ascii=False)
+
+
 HERRAMIENTAS = [
     resumen_red,
     trenes_mas_retrasados,
     retraso_por_producto,
     buscar_tren,
     incidencias_actuales,
+    buscar_normativa,
 ]

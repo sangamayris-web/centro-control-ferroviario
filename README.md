@@ -44,6 +44,22 @@ docker compose down           # para PostgreSQL (los datos se conservan)
 Tablas: `posiciones` (flota en tiempo real), `retrasos` (trenes con 5 min o más) e
 `incidencias` (avisos de ADIF). Cada ejecución del ETL añade una foto con su hora (`cargado_en`).
 
+## Agente de IA con RAG (Ollama + LangChain + ChromaDB)
+
+```powershell
+ollama pull llama3.2:3b         # modelo de lenguaje (una sola vez)
+ollama pull bge-m3              # modelo de embeddings para el RAG (una sola vez)
+python -m src.rag.almacen       # crea el índice de documentos en data/chroma
+python -m src.agents.agente     # chat con el agente en la terminal
+```
+
+- **Herramientas** (`src/agents/herramientas.py`): 5 consultas de solo lectura a PostgreSQL y
+  `buscar_normativa`, que busca en los documentos de `docs/fuentes/` y devuelve la fuente.
+- **Guardrails en 3 capas**: instrucciones del agente (prompt), filtros en código
+  (`src/agents/guardrails.py`: preguntas fuera de tema, prompt injection, datos personales) y
+  datos (SQL fijo de solo lectura y filtro `vigente: true` en el RAG).
+- **Citas**: cada respuesta basada en documentos termina con la lista de fuentes.
+
 ## Fuentes de datos y atribución
 
 - Datos originales: **Renfe** y **ADIF**.

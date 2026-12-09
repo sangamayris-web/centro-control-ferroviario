@@ -13,6 +13,8 @@ psycopg[binary]==3.*
 # Paso 2: agente de IA
 langchain==1.*
 langchain-ollama==1.*
+langchain-chroma==1.*
+langchain-text-splitters==1.*
 
 # Calidad de codigo y tests
 pytest==8.*
