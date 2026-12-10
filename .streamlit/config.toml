@@ -1,0 +1,6 @@
+# Configuración de Streamlit para este proyecto
+[browser]
+gatherUsageStats = false   # no enviar estadísticas de uso
+
+[theme]
+primaryColor = "#7c3aed"

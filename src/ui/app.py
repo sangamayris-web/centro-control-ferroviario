@@ -1,0 +1,213 @@
+"""Interfaz del centro de control ferroviario (Streamlit).
+
+Arrancar desde la carpeta del proyecto (con Docker y Ollama encendidos):
+    streamlit run src/ui/app.py
+Se abre sola en el navegador: http://localhost:8501
+"""
+
+import sys
+from pathlib import Path
+
+# Streamlit ejecuta este archivo directamente: añadimos la carpeta del proyecto
+# para que funcionen los "from src..."
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import plotly.express as px  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from src.agents.agente import crear_agente, crear_modelo, preguntar  # noqa: E402
+from src.ui import datos  # noqa: E402
+
+st.set_page_config(page_title="Centro de control ferroviario", page_icon="🚆", layout="wide")
+
+
+# ---------- Datos (se guardan 60 s en caché para no consultar la BD en cada clic) ----------
+@st.cache_data(ttl=60, show_spinner="Consultando la base de datos...")
+def cargar_datos():
+    return (
+        datos.posiciones_actuales(),
+        datos.retrasos_actuales(),
+        datos.incidencias_actuales(),
+        datos.historico(),
+    )
+
+
+@st.cache_resource(show_spinner="Cargando el modelo de IA...")
+def cargar_asistente():
+    modelo = crear_modelo()
+    return crear_agente(modelo), modelo
+
+
+# ---------- Barra lateral ----------
+with st.sidebar:
+    st.title("🚆 Centro de control")
+    st.caption("Red ferroviaria española · datos de Renfe y ADIF")
+    if st.button("🔄 Descargar datos nuevos (ETL)", width="stretch"):
+        from src.ingest.etl import ejecutar
+
+        with st.spinner("Descargando y guardando datos..."):
+            filas = ejecutar()
+        st.cache_data.clear()
+        st.success(f"Datos actualizados: {filas}")
+    if st.button("♻️ Recargar panel", width="stretch"):
+        st.cache_data.clear()
+    st.divider()
+    st.markdown(
+        "**Niveles de alerta** (protocolo v2)\n\n"
+        f"🟢 Verde: menos de {datos.UMBRAL_AMARILLA} min\n\n"
+        f"🟡 Amarilla: {datos.UMBRAL_AMARILLA}-{datos.UMBRAL_ROJA - 1} min\n\n"
+        f"🔴 Roja: {datos.UMBRAL_ROJA} min o más"
+    )
+
+try:
+    posiciones, retrasos, incidencias, historico = cargar_datos()
+except Exception as error:  # la BD está apagada o vacía
+    st.error(
+        "No puedo leer la base de datos. ¿Está PostgreSQL encendido (`docker compose up -d`) "
+        f"y has ejecutado el ETL al menos una vez?\n\nDetalle: {error}"
+    )
+    st.stop()
+
+ind = datos.indicadores(posiciones, retrasos, incidencias)
+
+# ---------- Cabecera con indicadores ----------
+st.title("Centro de control ferroviario")
+if ind["ultima_carga"] is not None:
+    hora_local = ind["ultima_carga"].tz_convert("Europe/Madrid").strftime("%d/%m/%Y %H:%M")
+    st.caption(f"Última carga de datos: {hora_local} (hora de España)")
+
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("Trenes circulando", ind["trenes"])
+c2.metric("Retraso medio", f"{ind['retraso_medio']} min")
+c3.metric("Trenes con retraso ≥ 5 min", ind["con_retraso"])
+c4.metric("Alertas rojas (≥ 60 min)", ind["alertas_rojas"])
+c5.metric("Incidencias que afectan", ind["incidencias_afecta"])
+
+pestana_mapa, pestana_alertas, pestana_retrasos, pestana_incid, pestana_chat = st.tabs(
+    ["🗺️ Mapa", "🚨 Alertas", "⏱️ Retrasos", "⚠️ Incidencias", "💬 Asistente IA"]
+)
+
+# ---------- Mapa ----------
+with pestana_mapa:
+    solo_gps = st.toggle("Mostrar solo posiciones GPS reales (ocultar las estimadas)")
+    mapa = posiciones[posiciones["origen_posicion"] == "gps"] if solo_gps else posiciones
+    figura = px.scatter_map(
+        mapa,
+        lat="latitud",
+        lon="longitud",
+        color="alerta",
+        color_discrete_map=datos.COLORES_ALERTA,
+        category_orders={"alerta": ["verde", "amarilla", "roja"]},
+        hover_name="codigo_tren",
+        hover_data={
+            "producto": True,
+            "origen": True,
+            "destino": True,
+            "proxima_estacion": True,
+            "retraso_min": True,
+            "origen_posicion": True,
+            "latitud": False,
+            "longitud": False,
+        },
+        zoom=4.6,
+        center={"lat": 40.2, "lon": -3.7},
+        height=620,
+        map_style="carto-positron",
+    )
+    figura.update_layout(margin={"l": 0, "r": 0, "t": 0, "b": 0}, legend_title_text="Alerta")
+    st.plotly_chart(figura, width="stretch")
+    st.caption(f"{len(mapa)} trenes en el mapa. Pasa el ratón por un punto para ver el detalle.")
+
+# ---------- Alertas ----------
+with pestana_alertas:
+    rojas = retrasos[retrasos["alerta"] == "roja"]
+    amarillas = retrasos[retrasos["alerta"] == "amarilla"]
+    afectan = incidencias[incidencias["nivel"] == "afecta"]
+
+    if rojas.empty and afectan.empty:
+        st.success("Sin alertas rojas ni incidencias que afecten a la circulación.")
+    for _, tren in rojas.iterrows():
+        st.error(
+            f"🔴 Tren **{tren['id_tren']}** ({tren['producto']}): "
+            f"**{tren['retraso_min']:.0f} min** de retraso. Revisar causa e informar a los "
+            "viajeros de sus derechos."
+        )
+    for _, inc in afectan.iterrows():
+        st.warning(f"⚠️ **{inc['titulo']}** · {inc['linea'] or ''} {inc['regiones'] or ''}")
+    with st.expander(f"🟡 Alertas amarillas: {len(amarillas)} trenes con 15-59 min de retraso"):
+        st.dataframe(amarillas, hide_index=True, width="stretch")
+
+# ---------- Retrasos ----------
+with pestana_retrasos:
+    izquierda, derecha = st.columns(2)
+    with izquierda:
+        st.subheader("Trenes con más retraso")
+        st.dataframe(retrasos.head(20), hide_index=True, width="stretch")
+    with derecha:
+        st.subheader("Retraso medio por producto")
+        if not retrasos.empty:
+            por_producto = (
+                retrasos.groupby("producto", dropna=False)["retraso_min"]
+                .mean()
+                .round(1)
+                .sort_values(ascending=False)
+                .reset_index()
+            )
+            st.plotly_chart(
+                px.bar(por_producto, x="producto", y="retraso_min", labels={"retraso_min": "min"}),
+                width="stretch",
+            )
+    st.subheader("Evolución por carga")
+    st.plotly_chart(
+        px.line(
+            historico,
+            x="cargado_en",
+            y="retraso_medio",
+            markers=True,
+            labels={"cargado_en": "Carga", "retraso_medio": "Retraso medio (min)"},
+        ),
+        width="stretch",
+    )
+
+# ---------- Incidencias ----------
+with pestana_incid:
+    niveles = st.multiselect(
+        "Nivel", ["afecta", "aviso", "info"], default=["afecta", "aviso", "info"]
+    )
+    filtradas = incidencias[incidencias["nivel"].isin(niveles)]
+    st.caption(f"{len(filtradas)} incidencias")
+    st.dataframe(
+        filtradas,
+        hide_index=True,
+        width="stretch",
+        column_config={"url": st.column_config.LinkColumn("Más info")},
+    )
+
+# ---------- Chat con el asistente ----------
+with pestana_chat:
+    st.caption(
+        "Pregunta por trenes, retrasos, incidencias, derechos de los viajeros o el protocolo. "
+        "Las respuestas sobre normativa incluyen sus fuentes."
+    )
+    if "mensajes" not in st.session_state:
+        st.session_state.mensajes = []
+
+    historial = st.container(height=480)
+    for mensaje in st.session_state.mensajes:
+        historial.chat_message(mensaje["rol"]).markdown(mensaje["texto"])
+
+    pregunta = st.chat_input("Escribe tu pregunta...")
+    if pregunta:
+        st.session_state.mensajes.append({"rol": "user", "texto": pregunta})
+        historial.chat_message("user").markdown(pregunta)
+        with historial.chat_message("assistant"):
+            with st.spinner("Pensando..."):
+                agente, modelo = cargar_asistente()
+                resultado = preguntar(agente, pregunta, modelo)
+            if resultado["bloqueada"]:
+                detalle = f"🛡️ guardrail: pregunta bloqueada ({resultado['bloqueada']})"
+            else:
+                detalle = f"🔧 herramientas: {', '.join(resultado['herramientas']) or 'ninguna'}"
+            texto = f"{resultado['respuesta']}\n\n_{detalle}_"
+            st.markdown(texto)
+        st.session_state.mensajes.append({"rol": "assistant", "texto": texto})

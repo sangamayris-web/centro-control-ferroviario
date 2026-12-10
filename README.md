@@ -60,6 +60,16 @@ python -m src.agents.agente     # chat con el agente en la terminal
   datos (SQL fijo de solo lectura y filtro `vigente: true` en el RAG).
 - **Citas**: cada respuesta basada en documentos termina con la lista de fuentes.
 
+## Interfaz (Streamlit)
+
+```powershell
+streamlit run src/ui/app.py     # se abre en http://localhost:8501
+```
+
+Pestañas: **Mapa** (trenes coloreados por nivel de alerta), **Alertas** (retrasos de 60 min o más
+e incidencias que afectan a la circulación), **Retrasos**, **Incidencias** y **Asistente IA** (chat
+con el agente, con guardrails y fuentes). Botón para lanzar el ETL desde la propia interfaz.
+
 ## Fuentes de datos y atribución
 
 - Datos originales: **Renfe** y **ADIF**.

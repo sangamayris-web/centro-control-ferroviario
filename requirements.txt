@@ -16,6 +16,9 @@ langchain-ollama==1.*
 langchain-chroma==1.*
 langchain-text-splitters==1.*
 
+# Paso 3: interfaz
+streamlit==1.*
+
 # Calidad de codigo y tests
 pytest==8.*
 ruff
