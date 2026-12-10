@@ -1,0 +1,8 @@
+# Carga automáticamente los paneles guardados en /var/lib/grafana/dashboards
+apiVersion: 1
+providers:
+  - name: centro-control
+    folder: Centro de control
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

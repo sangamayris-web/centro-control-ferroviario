@@ -19,6 +19,9 @@ langchain-text-splitters==1.*
 # Paso 3: interfaz
 streamlit==1.*
 
+# Paso 3b: monitorizacion
+prometheus-client==0.*
+
 # Calidad de codigo y tests
 pytest==8.*
 ruff

@@ -9,6 +9,7 @@ Ejecutar desde la carpeta del proyecto (con Docker y Ollama encendidos):
 
 import json
 import os
+import time
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
@@ -17,6 +18,7 @@ from langchain_ollama import ChatOllama
 
 from src.agents.guardrails import filtrar_salida, normalizar, revisar_entrada
 from src.agents.herramientas import HERRAMIENTAS
+from src.monitoring.metricas import registrar_respuesta
 
 load_dotenv()
 
@@ -104,13 +106,29 @@ def responder_con_documentos(modelo, pregunta: str) -> dict:
         {"role": "system", "content": INSTRUCCIONES_RAG},
         {"role": "user", "content": f"DOCUMENTOS:\n{contexto}\n\nPREGUNTA: {pregunta}"},
     ]
-    respuesta = modelo.invoke(mensajes).content
+    mensaje = modelo.invoke(mensajes)
+    respuesta = mensaje.content
     fuentes = []
     for f in fragmentos:
         cita = f"{f.get('titulo')} ({f.get('fuente')}, consultado {f.get('consultado')})"
         if cita not in fuentes:
             fuentes.append(cita)
-    return {"respuesta": respuesta, "herramientas": ["buscar_normativa"], "fuentes": fuentes}
+    return {
+        "respuesta": respuesta,
+        "herramientas": ["buscar_normativa"],
+        "fuentes": fuentes,
+        "tokens": tokens_usados([mensaje]),
+    }
+
+
+def tokens_usados(mensajes) -> dict:
+    """Suma los tokens de entrada y salida que informa el modelo (si los informa)."""
+    total = {"entrada": 0, "salida": 0}
+    for mensaje in mensajes:
+        uso = getattr(mensaje, "usage_metadata", None) or {}
+        total["entrada"] += uso.get("input_tokens", 0)
+        total["salida"] += uso.get("output_tokens", 0)
+    return total
 
 
 def herramientas_usadas(mensajes) -> list[str]:
@@ -143,33 +161,48 @@ def preguntar(agente, pregunta: str, modelo=None) -> dict:
     - preguntas de normativa/derechos/protocolos -> RAG directo (si se pasa el modelo),
     - el resto -> agente con herramientas de datos en vivo.
     Devuelve la respuesta, las herramientas usadas y las fuentes citadas."""
+    inicio = time.perf_counter()
     revision = revisar_entrada(pregunta)
     if not revision["permitida"]:
         # Ni siquiera se llama a la IA: más rápido y más seguro.
-        return {
+        resultado = {
             "respuesta": revision["respuesta"],
             "herramientas": [],
             "fuentes": [],
             "bloqueada": revision["motivo"],
         }
+        registrar_respuesta(resultado, "bloqueada", time.perf_counter() - inicio)
+        return resultado
 
-    if modelo is not None and es_pregunta_de_documentos(pregunta):
-        resultado = responder_con_documentos(modelo, pregunta)
-        herramientas, fuentes = resultado["herramientas"], resultado["fuentes"]
-        respuesta = filtrar_salida(resultado["respuesta"])
-    else:
-        mensajes = agente.invoke({"messages": [{"role": "user", "content": pregunta}]})["messages"]
-        herramientas, fuentes = herramientas_usadas(mensajes), fuentes_citadas(mensajes)
-        respuesta = filtrar_salida(mensajes[-1].content)
+    ruta = "rag" if modelo is not None and es_pregunta_de_documentos(pregunta) else "agente"
+    try:
+        if ruta == "rag":
+            rag = responder_con_documentos(modelo, pregunta)
+            herramientas, fuentes, tokens = rag["herramientas"], rag["fuentes"], rag["tokens"]
+            respuesta = filtrar_salida(rag["respuesta"])
+        else:
+            mensajes = agente.invoke({"messages": [{"role": "user", "content": pregunta}]})[
+                "messages"
+            ]
+            herramientas, fuentes = herramientas_usadas(mensajes), fuentes_citadas(mensajes)
+            tokens = tokens_usados(mensajes)
+            respuesta = filtrar_salida(mensajes[-1].content)
+    except Exception:
+        registrar_respuesta({}, "error", time.perf_counter() - inicio)
+        raise
+
     if fuentes:
         # La cita la añade el código, así nunca se olvida aunque el modelo no la escriba.
         respuesta += "\n\nFuentes:\n" + "\n".join(f"- {f}" for f in fuentes)
-    return {
+    resultado = {
         "respuesta": respuesta,
         "herramientas": herramientas,
         "fuentes": fuentes,
         "bloqueada": None,
+        "tokens": tokens,
     }
+    registrar_respuesta(resultado, ruta, time.perf_counter() - inicio)
+    return resultado
 
 
 def main() -> None:

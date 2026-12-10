@@ -16,6 +16,7 @@ import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from src.agents.agente import crear_agente, crear_modelo, preguntar  # noqa: E402
+from src.monitoring import metricas  # noqa: E402
 from src.ui import datos  # noqa: E402
 
 st.set_page_config(page_title="Centro de control ferroviario", page_icon="🚆", layout="wide")
@@ -38,6 +39,14 @@ def cargar_asistente():
     return crear_agente(modelo), modelo
 
 
+@st.cache_resource
+def iniciar_metricas():
+    """Abre http://localhost:8000/metrics una sola vez (lo lee Prometheus)."""
+    return metricas.iniciar()
+
+
+iniciar_metricas()
+
 # ---------- Barra lateral ----------
 with st.sidebar:
     st.title("🚆 Centro de control")
@@ -45,10 +54,15 @@ with st.sidebar:
     if st.button("🔄 Descargar datos nuevos (ETL)", width="stretch"):
         from src.ingest.etl import ejecutar
 
-        with st.spinner("Descargando y guardando datos..."):
-            filas = ejecutar()
-        st.cache_data.clear()
-        st.success(f"Datos actualizados: {filas}")
+        try:
+            with st.spinner("Descargando y guardando datos..."):
+                filas = ejecutar()
+            metricas.ETL_EJECUCIONES.labels(resultado="ok").inc()
+            st.cache_data.clear()
+            st.success(f"Datos actualizados: {filas}")
+        except Exception as error:
+            metricas.ETL_EJECUCIONES.labels(resultado="error").inc()
+            st.error(f"El ETL falló: {error}")
     if st.button("♻️ Recargar panel", width="stretch"):
         st.cache_data.clear()
     st.divider()
@@ -192,7 +206,7 @@ with pestana_chat:
     if "mensajes" not in st.session_state:
         st.session_state.mensajes = []
 
-    historial = st.container(height=480)
+    historial = st.container(height=380)
     for mensaje in st.session_state.mensajes:
         historial.chat_message(mensaje["rol"]).markdown(mensaje["texto"])
 

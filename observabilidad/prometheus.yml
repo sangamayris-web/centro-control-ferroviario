@@ -1,0 +1,9 @@
+# Prometheus visita cada 15 s la página /metrics de nuestra app y guarda los números.
+# "host.docker.internal" es, desde dentro de Docker, tu propio PC (donde corre Streamlit).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: centro-control
+    static_configs:
+      - targets: ["host.docker.internal:8000"]

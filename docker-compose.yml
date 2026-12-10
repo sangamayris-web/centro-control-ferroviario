@@ -1,4 +1,4 @@
-# Servicios del proyecto. De momento solo la base de datos PostgreSQL.
+# Servicios del proyecto: base de datos + monitorización.
 # Arrancar:  docker compose up -d      Parar:  docker compose down
 services:
   postgres:
@@ -19,5 +19,41 @@ services:
       timeout: 3s
       retries: 10
 
+  # Prometheus: visita http://<tu PC>:8000/metrics cada 15 s y guarda el histórico.
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    container_name: ferroviario-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observabilidad/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Grafana: dibuja los paneles leyendo de Prometheus. http://localhost:3000
+  grafana:
+    image: grafana/grafana:13.2.8
+    container_name: ferroviario-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/centro-control.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observabilidad/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+
 volumes:
   pgdata:
+  promdata:
+  grafanadata:

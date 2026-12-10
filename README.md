@@ -21,6 +21,7 @@ notebooks/         exploración de datos
 tests/             tests automáticos
 data/              datos descargados (raw) y limpios (processed)
 docs/fuentes/      documentos para el RAG
+observabilidad/    configuración de Prometheus y Grafana (paneles)
 ```
 
 ## Instalación (Windows, PowerShell)
@@ -69,6 +70,30 @@ streamlit run src/ui/app.py     # se abre en http://localhost:8501
 Pestañas: **Mapa** (trenes coloreados por nivel de alerta), **Alertas** (retrasos de 60 min o más
 e incidencias que afectan a la circulación), **Retrasos**, **Incidencias** y **Asistente IA** (chat
 con el agente, con guardrails y fuentes). Botón para lanzar el ETL desde la propia interfaz.
+
+## Monitorización (Prometheus + Grafana)
+
+La app publica sus métricas en http://localhost:8000/metrics (librería `prometheus_client`).
+Prometheus las recoge cada 15 s y Grafana las muestra en el panel **Centro de control ferroviario**.
+
+```powershell
+docker compose up -d            # arranca PostgreSQL, Prometheus y Grafana
+streamlit run src/ui/app.py     # al arrancar, abre también la página de métricas
+```
+
+| Servicio   | Dirección              |
+|------------|------------------------|
+| Métricas   | http://localhost:8000/metrics |
+| Prometheus | http://localhost:9090 (Status > Targets) |
+| Grafana    | http://localhost:3000 (panel ya cargado; usuario `admin` para editar) |
+
+Métricas del **sistema**: `llm_calls_total` (preguntas por ruta: agente, rag, bloqueada, error),
+`llm_latency_seconds` (histograma de tiempos), `llm_tokens_total`, `guardrail_bloqueos_total`
+(por motivo), `agente_herramientas_total` y `etl_ejecuciones_total`.
+
+Métricas de los **datos** (se recalculan cada 30 s): `trenes_circulando`, `retraso_medio_minutos`,
+`trenes_con_retraso`, `alertas_retraso{nivel}`, `incidencias{nivel}`, `datos_antiguedad_segundos`
+(frescura) y `posiciones_gps_ratio` (calidad: proporción de posiciones con GPS real).
 
 ## Fuentes de datos y atribución
 
