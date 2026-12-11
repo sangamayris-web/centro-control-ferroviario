@@ -1,0 +1,11 @@
+# Lo que NO se copia dentro de la imagen de Docker
+.env
+.venv/
+.git/
+data/
+notebooks/
+tests/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.ipynb

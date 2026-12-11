@@ -1,5 +1,7 @@
-# Servicios del proyecto: base de datos + monitorización.
-# Arrancar:  docker compose up -d      Parar:  docker compose down
+# Servicios del proyecto: base de datos + monitorización (+ la app, opcional).
+# Arrancar (desarrollo, la app con streamlit run):  docker compose up -d
+# Arrancar TODO en Docker, también la app:          docker compose --profile app up -d --build
+# Parar:                                            docker compose --profile app stop
 services:
   postgres:
     image: postgres:16
@@ -52,6 +54,31 @@ services:
       - ./observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observabilidad/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
+
+  # La app en Docker. Solo arranca con "--profile app" para no chocar con "streamlit run".
+  app:
+    build: .
+    image: centro-control-ferroviario:latest
+    container_name: ferroviario-app
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      # Dentro de Docker, la base de datos se llama "postgres" (nombre del servicio)
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      # Ollama sigue en tu PC: desde Docker se llega a él por host.docker.internal
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    ports:
+      - "8501:8501"
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data   # índice de documentos (ChromaDB) y datos descargados
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 volumes:
   pgdata:

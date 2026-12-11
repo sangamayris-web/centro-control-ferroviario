@@ -5,6 +5,8 @@ requires-python = ">=3.12"
 
 [tool.ruff]
 line-length = 100
+# Los notebooks son exploración: ruff revisa solo el código de la app y los tests
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
@@ -14,3 +16,5 @@ select = ["E", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Aviso interno de pandas 2 con NumPy 2.5 (no es de nuestro código): se oculta
+filterwarnings = ["ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning"]

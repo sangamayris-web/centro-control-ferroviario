@@ -17,7 +17,7 @@ def test_actualizar_metricas_datos_con_datos_falsos():
         {
             "retraso_min": [0, 20, 70, 10],
             "origen_posicion": ["gps", "gps", "synthetic", "gps"],
-            "cargado_en": [ahora - pd.Timedelta(minutes=2)] * 4,
+            "cargado_en": pd.Series([ahora - pd.Timedelta(minutes=2)] * 4),
         }
     )
     retrasos = pd.DataFrame({"alerta": ["amarilla", "roja", "verde"]})

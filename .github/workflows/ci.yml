@@ -1,0 +1,45 @@
+# Integración continua (CI): en cada push o pull request a main, GitHub
+# comprueba el estilo del código, ejecuta los tests y construye la imagen Docker.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  calidad-y-tests:
+    name: Ruff + Pytest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v6
+
+      - name: Instalar Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Revisar estilo con ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Ejecutar los tests
+        run: pytest -v
+
+  imagen-docker:
+    name: Construir imagen Docker
+    runs-on: ubuntu-latest
+    needs: calidad-y-tests
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v6
+
+      - name: Construir la imagen
+        run: docker build -t centro-control-ferroviario:ci .
