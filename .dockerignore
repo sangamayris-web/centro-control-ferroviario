@@ -9,3 +9,4 @@ tests/
 .pytest_cache/
 .ruff_cache/
 *.ipynb
+infra/

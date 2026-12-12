@@ -2,6 +2,7 @@
 
 import pandas as pd
 
+from src.agents import anomalias as detector
 from src.agents.herramientas import consultar
 
 # Niveles de alerta por retraso, según el protocolo v2 del centro de control
@@ -59,6 +60,11 @@ def incidencias_actuales() -> pd.DataFrame:
         ORDER BY CASE nivel WHEN 'afecta' THEN 1 WHEN 'aviso' THEN 2 ELSE 3 END, inicio DESC
         """
     )
+
+
+def anomalias_actuales() -> list[dict]:
+    """Anomalías de la red ahora mismo (ver src/agents/anomalias.py)."""
+    return detector.anomalias_actuales()
 
 
 def historico() -> pd.DataFrame:

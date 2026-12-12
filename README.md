@@ -8,10 +8,15 @@ Proyecto final de Programación Avanzada. Centro de control de la red ferroviari
 
 - **descarga datos reales** de trenes (posición, retraso) e incidencias y los guarda en PostgreSQL;
 - muestra un **mapa, alertas, retrasos e incidencias** en una interfaz web;
+- **detecta anomalías** (retrasos anómalos, retrasos que se propagan, retrasos generalizados e
+  incidencias que afectan a varios servicios) y genera con IA un **informe de situación** que las
+  explica, consulta el protocolo y **propone acciones**;
 - incluye un **asistente de IA** (agente con herramientas) que responde en lenguaje natural,
   con **guardrails** y **RAG con fuentes citadas** sobre normativa de viajeros;
 - **monitoriza** el sistema y la calidad de los datos con Prometheus y Grafana;
-- se ejecuta con **Docker** y tiene **CI/CD** con GitHub Actions (tests + estilo + imagen Docker).
+- se ejecuta con **Docker** y tiene **CI/CD** con GitHub Actions (tests + estilo + imagen Docker
+  publicada en GitHub Container Registry);
+- define su **infraestructura como código** con Terraform (servidor en AWS, validado en el CI).
 
 ## Arquitectura
 
@@ -20,6 +25,9 @@ flowchart LR
     APIs["APIs de trenes<br/>RadarDeTrenes · Trenalia"] -->|httpx| ETL["ETL<br/>src/ingest"]
     ETL -->|pandas + SQLAlchemy| DB[("PostgreSQL")]
     DB --> UI["App Streamlit<br/>mapa · alertas · chat"]
+    DB --> AN["Detector de anomalías<br/>src/agents/anomalias.py"]
+    AN --> INF["Informe de situación<br/>IA + protocolo (RAG)"]
+    INF --> UI
     UI --> G{"Guardrails"}
     G -->|datos| AG["Agente LangChain<br/>+ herramientas SQL"]
     G -->|normativa| RAG["RAG<br/>ChromaDB + fuentes"]
@@ -33,10 +41,12 @@ flowchart LR
 | Ingesta y limpieza (ETL) | httpx, pandas | `src/ingest/` |
 | Base de datos | PostgreSQL 16 (Docker), SQLAlchemy, psycopg | `src/db.py` |
 | Agente de IA | LangChain `create_agent`, Ollama (`llama3.2:3b`) | `src/agents/` |
+| Anomalías e informe | reglas en pandas + IA + RAG | `src/agents/anomalias.py`, `informe.py` |
 | RAG | ChromaDB, embeddings `bge-m3` | `src/rag/`, `docs/fuentes/` |
 | Interfaz | Streamlit, Plotly (mapa) | `src/ui/` |
 | Monitorización | prometheus_client, Prometheus, Grafana | `src/monitoring/`, `observabilidad/` |
-| Calidad | pytest (34 tests), ruff, GitHub Actions | `tests/`, `.github/workflows/` |
+| Calidad y CI/CD | pytest (44 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
+| Infraestructura (IaC) | Terraform, AWS EC2 | `infra/` |
 
 ## Puesta en marcha
 
@@ -87,14 +97,30 @@ y los añade a PostgreSQL con su hora de carga (`cargado_en`), de modo que hay h
 Tablas: `posiciones`, `retrasos` e `incidencias`.
 
 ### Interfaz
-Pestañas **Mapa** (trenes coloreados por nivel de alerta), **Alertas** (retrasos de 60 min o más
+Pestañas **Mapa** (trenes coloreados por nivel de alerta), **Situación** (anomalías e informe
+de la IA), **Alertas** (retrasos de 60 min o más
 e incidencias que afectan a la circulación), **Retrasos**, **Incidencias** y **Asistente IA**.
 Niveles de alerta del protocolo v2: verde (< 15 min), amarilla (15-59 min) y roja (≥ 60 min).
+
+### Detección de anomalías e informe de situación
+El **código** detecta (rápido, sin errores con los números) y la **IA** explica y propone:
+
+| Anomalía | Regla |
+|---|---|
+| Retraso anómalo | alerta roja (≥ 60 min) o más del doble del retraso típico (mediana) de su tipo de tren |
+| Retraso que se propaga | el mismo tren gana 10 min o más de retraso entre las últimas cargas (no es puntual) |
+| Retraso generalizado | 3 o más trenes del mismo tipo con 15 min o más a la vez (posible causa común) |
+| Incidencia multiservicio | incidencia "afecta" en 2 o más líneas/regiones, o varias incidencias en una línea |
+
+El botón **Generar informe de situación** busca en el protocolo (RAG) qué hacer en cada caso y la
+IA redacta: resumen, situaciones detectadas y **acciones propuestas** citando el protocolo. Son
+propuestas: la IA no ejecuta nada y decide siempre una persona. El agente del chat también puede
+usar la herramienta `detectar_anomalias`.
 
 ### Asistente de IA
 - **Agente con herramientas** (`src/agents/herramientas.py`): 5 consultas SQL fijas y de solo
   lectura (resumen de la red, trenes más retrasados, retraso por producto, buscar tren,
-  incidencias) y `buscar_normativa` para el RAG.
+  incidencias), `detectar_anomalias` y `buscar_normativa` para el RAG.
 - **RAG con fuentes**: documentos en `docs/fuentes/` (derechos de los viajeros UE 2021/782,
   compromiso de puntualidad de Renfe, protocolo del centro de control, glosario). Cada respuesta
   termina con la lista de fuentes. Solo se usan documentos con `vigente: true`.
@@ -106,22 +132,38 @@ Niveles de alerta del protocolo v2: verde (< 15 min), amarilla (15-59 min) y roj
   3. *Datos*: SQL de solo lectura con parámetros y filtro de documentos vigentes.
 
 ### Monitorización
-Métricas del **sistema**: `llm_calls_total` (por ruta: agente, rag, bloqueada, error),
-`llm_latency_seconds`, `llm_tokens_total`, `guardrail_bloqueos_total`,
-`agente_herramientas_total`, `etl_ejecuciones_total`.
+Métricas del **sistema**: `llm_calls_total` (peticiones por ruta: agente, rag, informe, bloqueada,
+error), `llm_latency_seconds` (latencia), `errores_total` (errores por componente: asistente,
+informe, etl, datos), `llm_tokens_total` (uso del modelo), `guardrail_bloqueos_total`,
+`agente_herramientas_total` y `etl_ejecuciones_total`.
 Métricas de los **datos** (cada 30 s): `trenes_circulando`, `retraso_medio_minutos`,
 `trenes_con_retraso`, `alertas_retraso`, `incidencias`, `datos_antiguedad_segundos` (frescura)
-y `posiciones_gps_ratio` (calidad: proporción de posiciones con GPS real).
+`posiciones_gps_ratio` (calidad: proporción de posiciones con GPS real) y `anomalias_detectadas`
+(por tipo).
 
 ## Tests y CI/CD
 
 ```powershell
-pytest            # 34 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
+pytest            # 44 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
 ruff check .      # estilo del código
 ```
 
-En cada `push` a `main`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta ruff y pytest y,
-si pasan, construye la imagen Docker de la app.
+En cada `push` a `main`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta tres trabajos:
+
+| Trabajo | Qué hace |
+|---|---|
+| Ruff + Pytest | estilo del código y los 44 tests |
+| Terraform (IaC) | `terraform fmt -check` y `terraform validate` de `infra/terraform` |
+| Imagen Docker | si los dos anteriores pasan, construye la imagen y la **publica** en `ghcr.io/sangamayris-web/centro-control-ferroviario` (etiquetas `latest` y el commit). Este es el **CD**: cada versión aprobada queda lista para desplegar |
+
+En un pull request la imagen se construye pero no se publica.
+
+## Infraestructura como código
+
+`infra/terraform/` describe un servidor **AWS EC2** que, al arrancar, instala Docker y Ollama,
+descarga la imagen publicada por el CD y lanza todo con `docker compose --profile app up -d`.
+El cortafuegos solo abre la app y Grafana a una IP. Se valida en el CI, pero **no se aplica** para
+no generar costes: ver [infra/README.md](infra/README.md).
 
 ## Seguridad
 
@@ -138,8 +180,9 @@ si pasan, construye la imagen Docker de la app.
 - Las respuestas tardan 20-50 s en un portátil sin GPU.
 - Solo una parte de las posiciones tiene GPS real (el resto son estimadas por la fuente) y las
   incidencias llegan sin causa ni hora de inicio: son limitaciones de las fuentes de datos.
-- Mejoras posibles: alertas automáticas en Grafana, despliegue en la nube (AWS) y un servidor MCP
-  con las herramientas de datos.
+- La infraestructura en AWS está definida y validada, pero no desplegada (coste).
+- Mejoras posibles: alertas automáticas en Grafana, aplicar el Terraform con un `terraform apply`
+  desde el pipeline (con aprobación manual) y un servidor MCP con las herramientas de datos.
 
 ## Estructura
 
@@ -156,6 +199,8 @@ docs/fuentes/      documentos para el RAG
 observabilidad/    configuración de Prometheus y Grafana (panel)
 notebooks/         exploración de datos (EDA) y pruebas de SQL
 tests/             tests automáticos
+infra/terraform/   infraestructura como código (AWS EC2)
+.github/workflows/ CI/CD con GitHub Actions
 Dockerfile         imagen de la app
 docker-compose.yml PostgreSQL, Prometheus, Grafana y la app
 ```

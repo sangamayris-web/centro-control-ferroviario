@@ -150,11 +150,26 @@ def buscar_normativa(pregunta: str) -> str:
     return json.dumps(fragmentos, ensure_ascii=False)
 
 
+@tool
+def detectar_anomalias() -> str:
+    """Detecta situaciones anómalas en la red AHORA: trenes con retraso anómalo,
+    retrasos que crecen entre cargas (se propagan), retraso generalizado en un tipo de
+    tren e incidencias que afectan a varios servicios. Úsala si preguntan qué pasa de
+    raro, qué es lo más grave o si hay problemas en la red."""
+    from src.agents.anomalias import anomalias_actuales  # evita importaciones circulares
+
+    anomalias = anomalias_actuales()
+    if not anomalias:
+        return json.dumps({"anomalias": [], "mensaje": "No se detectan anomalías."})
+    return json.dumps(anomalias[:MAX_FILAS], ensure_ascii=False)
+
+
 HERRAMIENTAS = [
     resumen_red,
     trenes_mas_retrasados,
     retraso_por_producto,
     buscar_tren,
     incidencias_actuales,
+    detectar_anomalias,
     buscar_normativa,
 ]

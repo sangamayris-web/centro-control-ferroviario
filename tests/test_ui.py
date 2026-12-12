@@ -78,6 +78,18 @@ def preparar_app(monkeypatch):
     monkeypatch.setattr(datos, "incidencias_actuales", incidencias_falsas)
     monkeypatch.setattr(
         datos,
+        "anomalias_actuales",
+        lambda: [
+            {
+                "tipo": "retraso_que_crece",
+                "gravedad": "media",
+                "titulo": "Tren 00622 (Alvia): de 20 a 45 min",
+                "detalle": "El retraso se propaga.",
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        datos,
         "historico",
         lambda: pd.DataFrame({"cargado_en": [AHORA], "trenes": [2], "retraso_medio": [38.0]}),
     )
@@ -100,3 +112,10 @@ def test_el_chat_bloquea_preguntas_fuera_de_tema(monkeypatch):
     textos = " ".join(m.value for m in app.markdown)
     assert "guardrail" in textos
     assert "Solo puedo ayudarte con la red ferroviaria" in textos
+
+
+def test_la_pestana_situacion_muestra_las_anomalias(monkeypatch):
+    app = preparar_app(monkeypatch)
+
+    assert any("de 20 a 45 min" in w.value for w in app.warning)
+    assert any(b.label.startswith("🧭 Generar informe") for b in app.button)

@@ -16,6 +16,7 @@ import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from src.agents.agente import crear_agente, crear_modelo, preguntar  # noqa: E402
+from src.agents.informe import generar_informe  # noqa: E402
 from src.monitoring import metricas  # noqa: E402
 from src.ui import datos  # noqa: E402
 
@@ -30,6 +31,7 @@ def cargar_datos():
         datos.retrasos_actuales(),
         datos.incidencias_actuales(),
         datos.historico(),
+        datos.anomalias_actuales(),
     )
 
 
@@ -62,6 +64,7 @@ with st.sidebar:
             st.success(f"Datos actualizados: {filas}")
         except Exception as error:
             metricas.ETL_EJECUCIONES.labels(resultado="error").inc()
+            metricas.registrar_error("etl")
             st.error(f"El ETL falló: {error}")
     if st.button("♻️ Recargar panel", width="stretch"):
         st.cache_data.clear()
@@ -74,7 +77,7 @@ with st.sidebar:
     )
 
 try:
-    posiciones, retrasos, incidencias, historico = cargar_datos()
+    posiciones, retrasos, incidencias, historico, anomalias = cargar_datos()
 except Exception as error:  # la BD está apagada o vacía
     st.error(
         "No puedo leer la base de datos. ¿Está PostgreSQL encendido (`docker compose up -d`) "
@@ -90,15 +93,23 @@ if ind["ultima_carga"] is not None:
     hora_local = ind["ultima_carga"].tz_convert("Europe/Madrid").strftime("%d/%m/%Y %H:%M")
     st.caption(f"Última carga de datos: {hora_local} (hora de España)")
 
-c1, c2, c3, c4, c5 = st.columns(5)
+c1, c2, c3, c4, c5, c6 = st.columns(6)
 c1.metric("Trenes circulando", ind["trenes"])
 c2.metric("Retraso medio", f"{ind['retraso_medio']} min")
 c3.metric("Trenes con retraso ≥ 5 min", ind["con_retraso"])
 c4.metric("Alertas rojas (≥ 60 min)", ind["alertas_rojas"])
 c5.metric("Incidencias que afectan", ind["incidencias_afecta"])
+c6.metric("Anomalías detectadas", len(anomalias))
 
-pestana_mapa, pestana_alertas, pestana_retrasos, pestana_incid, pestana_chat = st.tabs(
-    ["🗺️ Mapa", "🚨 Alertas", "⏱️ Retrasos", "⚠️ Incidencias", "💬 Asistente IA"]
+(
+    pestana_mapa,
+    pestana_situacion,
+    pestana_alertas,
+    pestana_retrasos,
+    pestana_incid,
+    pestana_chat,
+) = st.tabs(
+    ["🗺️ Mapa", "🧭 Situación", "🚨 Alertas", "⏱️ Retrasos", "⚠️ Incidencias", "💬 Asistente IA"]
 )
 
 # ---------- Mapa ----------
@@ -131,6 +142,28 @@ with pestana_mapa:
     figura.update_layout(margin={"l": 0, "r": 0, "t": 0, "b": 0}, legend_title_text="Alerta")
     st.plotly_chart(figura, width="stretch")
     st.caption(f"{len(mapa)} trenes en el mapa. Pasa el ratón por un punto para ver el detalle.")
+
+# ---------- Situación: anomalías + informe de la IA ----------
+with pestana_situacion:
+    st.caption(
+        "El código detecta las anomalías al momento. Con el botón, la IA las explica, "
+        "consulta el protocolo y propone acciones (la decisión es siempre de una persona)."
+    )
+    if not anomalias:
+        st.success("No se detectan anomalías en la última carga de datos.")
+    for anomalia in anomalias:
+        aviso = st.error if anomalia["gravedad"] == "alta" else st.warning
+        icono = "🔴" if anomalia["gravedad"] == "alta" else "🟠"
+        aviso(f"{icono} **{anomalia['titulo']}** · {anomalia['detalle']}")
+
+    if st.button("🧭 Generar informe de situación con IA", disabled=not anomalias):
+        with st.spinner("La IA está revisando las anomalías y el protocolo..."):
+            _, modelo = cargar_asistente()
+            st.session_state.informe = generar_informe(modelo, anomalias)
+    if "informe" in st.session_state:
+        with st.container(border=True):
+            st.markdown(st.session_state.informe["respuesta"])
+            st.caption("🔧 herramientas: " + ", ".join(st.session_state.informe["herramientas"]))
 
 # ---------- Alertas ----------
 with pestana_alertas:

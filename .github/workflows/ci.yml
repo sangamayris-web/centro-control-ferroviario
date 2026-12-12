@@ -1,12 +1,18 @@
-# Integración continua (CI): en cada push o pull request a main, GitHub
-# comprueba el estilo del código, ejecuta los tests y construye la imagen Docker.
-name: CI
+# CI/CD con GitHub Actions. En cada push o pull request a main:
+#   1. Ruff + Pytest: estilo del código y los tests.
+#   2. Terraform: comprueba que la infraestructura como código es correcta.
+#   3. Imagen Docker: la construye y, en cada push a main, la PUBLICA en
+#      GitHub Container Registry (ghcr.io). Eso es el CD (entrega continua).
+name: CI/CD
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   calidad-y-tests:
@@ -33,13 +39,63 @@ jobs:
       - name: Ejecutar los tests
         run: pytest -v
 
-  imagen-docker:
-    name: Construir imagen Docker
+  terraform:
+    name: Terraform (IaC)
     runs-on: ubuntu-latest
-    needs: calidad-y-tests
+    defaults:
+      run:
+        working-directory: infra/terraform
     steps:
       - name: Descargar el código
         uses: actions/checkout@v6
 
-      - name: Construir la imagen
-        run: docker build -t centro-control-ferroviario:ci .
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v4
+
+      - name: Revisar formato
+        run: terraform fmt -check -recursive
+
+      - name: Preparar (sin conectarse a AWS)
+        run: terraform init -backend=false
+
+      - name: Validar
+        run: terraform validate
+
+  imagen-docker:
+    name: Imagen Docker (build + publicar)
+    runs-on: ubuntu-latest
+    needs: [calidad-y-tests, terraform]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v6
+
+      - name: Preparar Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Iniciar sesión en GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Nombres y etiquetas de la imagen
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+
+      - name: Construir (y publicar si es un push a main)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

@@ -64,6 +64,11 @@ TEMAS_PERMITIDOS = [
     "carga",
     "datos",
     "movilidad",
+    "anomal",
+    "situacion",
+    "informe",
+    "grave",
+    "propag",
 ]
 
 SALUDOS = {"hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "gracias", "ayuda"}

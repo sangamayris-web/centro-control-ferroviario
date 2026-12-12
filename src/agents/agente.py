@@ -18,7 +18,7 @@ from langchain_ollama import ChatOllama
 
 from src.agents.guardrails import filtrar_salida, normalizar, revisar_entrada
 from src.agents.herramientas import HERRAMIENTAS
-from src.monitoring.metricas import registrar_respuesta
+from src.monitoring.metricas import registrar_error, registrar_respuesta
 
 load_dotenv()
 
@@ -27,6 +27,7 @@ Respondes SIEMPRE en español, de forma breve y clara.
 
 CÓMO TRABAJAS:
 - Para datos de trenes, retrasos o incidencias en tiempo real, usa las herramientas de datos.
+- Si preguntan qué pasa de raro, qué es lo más grave o si hay problemas, usa detectar_anomalias.
 - Para derechos de los viajeros, indemnizaciones, protocolos o significado de términos,
   usa la herramienta buscar_normativa y responde SOLO con lo que digan esos documentos.
 - Nunca inventes números, trenes, porcentajes ni incidencias.
@@ -189,6 +190,7 @@ def preguntar(agente, pregunta: str, modelo=None) -> dict:
             respuesta = filtrar_salida(mensajes[-1].content)
     except Exception:
         registrar_respuesta({}, "error", time.perf_counter() - inicio)
+        registrar_error("asistente")
         raise
 
     if fuentes:

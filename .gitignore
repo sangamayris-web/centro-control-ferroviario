@@ -222,3 +222,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 data/chroma/
+# Terraform (estado y variables locales: pueden contener datos privados)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform.lock.hcl
+crash.log

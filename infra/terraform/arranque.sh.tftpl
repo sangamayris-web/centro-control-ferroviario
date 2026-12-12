@@ -1,0 +1,39 @@
+#!/bin/bash
+# Script de arranque del servidor (cloud-init). Terraform rellena las variables ${...}.
+set -euxo pipefail
+
+# 1. Docker y Git
+apt-get update
+apt-get install -y ca-certificates curl git openssl
+curl -fsSL https://get.docker.com | sh
+
+# 2. Ollama, escuchando también para los contenedores (no abierto a internet:
+#    el cortafuegos de AWS solo deja pasar 8501 y 3000)
+curl -fsSL https://ollama.com/install.sh | sh
+mkdir -p /etc/systemd/system/ollama.service.d
+printf '[Service]\nEnvironment="OLLAMA_HOST=0.0.0.0"\n' > /etc/systemd/system/ollama.service.d/red.conf
+systemctl daemon-reload
+systemctl restart ollama
+sleep 5
+ollama pull ${modelo_ollama}
+ollama pull bge-m3
+
+# 3. Código y configuración
+git clone ${repositorio} /opt/centro-control
+cd /opt/centro-control
+cp .env.example .env
+# Contraseñas aleatorias generadas en el propio servidor (no viajan por Terraform)
+sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/^GRAFANA_ADMIN_PASSWORD=.*/GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/^OLLAMA_MODEL=.*/OLLAMA_MODEL=${modelo_ollama}/" .env
+mkdir -p data && chmod -R a+rwX data
+
+# 4. Imagen publicada por el CD de GitHub Actions (sin compilar nada aquí)
+docker pull ${imagen_app}
+docker tag ${imagen_app} centro-control-ferroviario:latest
+
+# 5. Arrancar todo con un solo comando, crear el índice RAG y la primera carga
+docker compose --profile app up -d --no-build
+sleep 20
+docker compose exec -T app python -m src.rag.almacen
+docker compose exec -T app python -m src.ingest.etl

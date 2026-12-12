@@ -41,6 +41,15 @@ HERRAMIENTAS_USADAS = Counter(
     "agente_herramientas_total", "Veces que el agente usó cada herramienta", ["herramienta"]
 )
 ETL_EJECUCIONES = Counter("etl_ejecuciones_total", "Ejecuciones del ETL", ["resultado"])
+ERRORES = Counter(
+    "errores_total", "Errores del sistema por componente", ["componente"]
+)  # componente = asistente | informe | etl | datos
+
+# Se crean a 0 desde el principio: así Grafana muestra "0" y no "No data".
+for _componente in ("asistente", "informe", "etl", "datos"):
+    ERRORES.labels(componente=_componente)
+for _motivo in ("vacia", "demasiado_larga", "ataque", "saludo", "fuera_de_tema"):
+    GUARDRAIL_BLOQUEOS.labels(motivo=_motivo)
 
 # ---------- Métricas de los datos (se recalculan cada 30 s) ----------
 TRENES_CIRCULANDO = Gauge("trenes_circulando", "Trenes en la última carga")
@@ -55,6 +64,26 @@ POSICIONES_GPS = Gauge(
     "posiciones_gps_ratio", "Proporción de posiciones con GPS real (calidad de datos)"
 )
 CARGAS_TOTALES = Gauge("etl_cargas_totales", "Número de cargas guardadas en la base de datos")
+TIPOS_ANOMALIA = (
+    "retraso_anomalo",
+    "retraso_que_crece",
+    "retraso_generalizado",
+    "incidencia_multiservicio",
+)
+ANOMALIAS = Gauge("anomalias_detectadas", "Anomalías detectadas ahora en la red", ["tipo"])
+for _tipo in TIPOS_ANOMALIA:
+    ANOMALIAS.labels(tipo=_tipo)
+
+
+def registrar_error(componente: str) -> None:
+    """Suma 1 al contador de errores de un componente (asistente, informe, etl, datos)."""
+    ERRORES.labels(componente=componente).inc()
+
+
+def actualizar_anomalias(anomalias: list[dict]) -> None:
+    """Cuenta las anomalías detectadas de cada tipo."""
+    for tipo in TIPOS_ANOMALIA:
+        ANOMALIAS.labels(tipo=tipo).set(sum(1 for a in anomalias if a["tipo"] == tipo))
 
 
 def registrar_respuesta(resultado: dict, ruta: str, segundos: float) -> None:
@@ -93,7 +122,7 @@ def actualizar_metricas_datos(
     CARGAS_TOTALES.set(len(historico))
 
 
-def _bucle_datos(datos) -> None:
+def _bucle_datos(datos, anomalias) -> None:
     while True:
         try:
             actualizar_metricas_datos(
@@ -102,7 +131,9 @@ def _bucle_datos(datos) -> None:
                 datos.incidencias_actuales(),
                 datos.historico(),
             )
+            actualizar_anomalias(anomalias.anomalias_actuales())
         except Exception as error:  # la BD puede estar apagada un momento
+            registrar_error("datos")
             log.warning("No se pudieron actualizar las métricas de datos: %s", error)
         time.sleep(INTERVALO_DATOS_S)
 
@@ -110,12 +141,16 @@ def _bucle_datos(datos) -> None:
 def iniciar(puerto: int = PUERTO_METRICAS) -> bool:
     """Abre la página /metrics y arranca la actualización periódica de datos.
     Devuelve False si ya estaba iniciado (por ejemplo, en otra pestaña)."""
-    from src.ui import datos  # se importa aquí (y no arriba) para evitar importaciones circulares
+    # Se importan aquí (y no arriba) para evitar importaciones circulares
+    from src.agents import anomalias
+    from src.ui import datos
 
     try:
         start_http_server(puerto)
     except OSError:
         return False
-    threading.Thread(target=_bucle_datos, args=(datos,), daemon=True, name="metricas-datos").start()
+    threading.Thread(
+        target=_bucle_datos, args=(datos, anomalias), daemon=True, name="metricas-datos"
+    ).start()
     log.info("Métricas en http://localhost:%d/metrics", puerto)
     return True

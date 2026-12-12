@@ -1,7 +1,7 @@
 ---
 titulo: Protocolo de alertas del centro de control (v2)
 fuente: Documento interno del proyecto (docs/fuentes/protocolo-centro-control.md)
-consultado: 2026-12-09
+consultado: 2026-12-12
 vigente: true
 ---
 
@@ -27,6 +27,39 @@ Las incidencias de ADIF llegan con tres niveles:
   transbordo por carretera).
 
 Las incidencias de nivel "afecta" se muestran siempre primero en el panel del centro de control.
+
+## Situaciones anómalas y acciones
+
+El centro de control revisa en cada carga de datos cuatro tipos de situación anómala. Las acciones
+son propuestas para la persona que opera: el asistente de IA no ejecuta ninguna.
+
+## Situación anómala: retraso anómalo de un tren
+
+Un tren está en alerta roja (60 minutos o más) o lleva más del doble del retraso típico de los
+trenes de su mismo tipo. Acciones: comprobar si hay una incidencia activa en su línea, contactar
+con el operador del tren para conocer la causa e informar a los viajeros de sus derechos de
+reembolso e indemnización.
+
+## Situación anómala: retraso que se propaga
+
+El retraso del mismo tren crece 10 minutos o más entre cargas de datos seguidas: no es un retraso
+puntual, va a peor. Acciones: vigilar el tren en las siguientes cargas, revisar los trenes que
+circulan por detrás en la misma línea, comprobar incidencias de infraestructura y avisar al
+operador para que valore regular la circulación.
+
+## Situación anómala: retraso generalizado en un tipo de tren
+
+Tres o más trenes del mismo tipo llevan 15 minutos o más de retraso a la vez. Puede haber una causa
+común (infraestructura, meteorología, suministro eléctrico). Acciones: revisar las incidencias de
+ADIF de las zonas afectadas, buscar el punto común de los trenes (línea, estación, región) y
+preparar un aviso general para los viajeros.
+
+## Situación anómala: incidencia que afecta a varios servicios
+
+Una incidencia de nivel "afecta" nombra dos o más líneas o regiones, o una misma línea tiene varias
+incidencias activas a la vez. Acciones: dar prioridad máxima a esa incidencia, identificar todos
+los servicios afectados, valorar con el operador el transbordo por carretera y mantener informados
+a los viajeros de todas las líneas implicadas.
 
 ## Calidad de los datos de posición
 
