@@ -21,6 +21,16 @@ Proyecto final de Programación Avanzada. Centro de control de la red ferroviari
   publicada en GitHub Container Registry);
 - define su **infraestructura como código** con Terraform (servidor en AWS, validado en el CI).
 
+## Capturas
+
+| Mapa de la red con niveles de alerta | Informe de situación con IA y fuentes |
+|---|---|
+| ![Mapa de trenes coloreados por nivel de alerta](docs/img/app-mapa.png) | ![Informe de situación generado por la IA con acciones del protocolo](docs/img/app-informe-situacion.png) |
+| **Aprobación humana y registro de decisiones** | **Asistente con RAG y fuentes citadas** |
+| ![Acciones del protocolo pendientes de decisión y registro de decisiones](docs/img/app-aprobacion-humana.png) | ![Respuesta del asistente citando el protocolo](docs/img/app-chat-rag.png) |
+
+![Panel de Grafana con métricas de la red y del asistente de IA](docs/img/grafana.png)
+
 ## Arquitectura
 
 ```mermaid
