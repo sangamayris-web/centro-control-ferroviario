@@ -12,9 +12,11 @@ from pathlib import Path
 # para que funcionen los "from src..."
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import pandas as pd  # noqa: E402
 import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from src.agents import decisiones  # noqa: E402
 from src.agents.agente import crear_agente, crear_modelo, preguntar  # noqa: E402
 from src.agents.informe import generar_informe  # noqa: E402
 from src.monitoring import metricas  # noqa: E402
@@ -68,6 +70,12 @@ with st.sidebar:
             st.error(f"El ETL falló: {error}")
     if st.button("♻️ Recargar panel", width="stretch"):
         st.cache_data.clear()
+    operador = st.text_input(
+        "👤 Persona de turno",
+        value="Operador de turno",
+        max_chars=60,
+        help="Queda apuntada en cada decisión que tomes en la pestaña Situación.",
+    )
     st.divider()
     st.markdown(
         "**Niveles de alerta** (protocolo v2)\n\n"
@@ -90,7 +98,7 @@ ind = datos.indicadores(posiciones, retrasos, incidencias)
 # ---------- Cabecera con indicadores ----------
 st.title("Centro de control ferroviario")
 if ind["ultima_carga"] is not None:
-    hora_local = ind["ultima_carga"].tz_convert("Europe/Madrid").strftime("%d/%m/%Y %H:%M")
+    hora_local = datos.hora_espana(ind["ultima_carga"])
     st.caption(f"Última carga de datos: {hora_local} (hora de España)")
 
 c1, c2, c3, c4, c5, c6 = st.columns(6)
@@ -151,10 +159,52 @@ with pestana_situacion:
     )
     if not anomalias:
         st.success("No se detectan anomalías en la última carga de datos.")
-    for anomalia in anomalias:
+    try:
+        registro = decisiones.ultimas_decisiones()
+    except Exception as error:
+        metricas.registrar_error("decisiones")
+        st.warning(f"No puedo leer el registro de decisiones: {error}")
+        registro = pd.DataFrame()
+
+    for numero, anomalia in enumerate(anomalias):
         aviso = st.error if anomalia["gravedad"] == "alta" else st.warning
         icono = "🔴" if anomalia["gravedad"] == "alta" else "🟠"
         aviso(f"{icono} **{anomalia['titulo']}** · {anomalia['detalle']}")
+
+        previa = decisiones.decision_de(anomalia, registro)
+        estado = (
+            "⏳ pendiente de decisión"
+            if previa is None
+            else ("✅ " if previa["decision"] == "aprobada" else "❌ ") + previa["decision"]
+        )
+        with st.expander(f"📋 Acción del protocolo · {estado}", expanded=False):
+            st.markdown(
+                f"**Acción propuesta (protocolo v2):** {decisiones.accion_propuesta(anomalia)}"
+            )
+            if previa is not None:
+                hora = datos.hora_espana(previa["decidido_en"])
+                texto = f"**{previa['decision'].capitalize()}** por {previa['operador']} ({hora})"
+                if previa.get("comentario"):
+                    texto += f" · «{previa['comentario']}»"
+                (st.success if previa["decision"] == "aprobada" else st.info)(texto)
+            else:
+                with st.form(f"decision_{numero}", border=False):
+                    comentario = st.text_input(
+                        "Comentario (opcional)", max_chars=decisiones.MAX_COMENTARIO
+                    )
+                    aprobar, rechazar = st.columns(2)
+                    pulsado_aprobar = aprobar.form_submit_button("✅ Aprobar", width="stretch")
+                    pulsado_rechazar = rechazar.form_submit_button("❌ Rechazar", width="stretch")
+                if pulsado_aprobar or pulsado_rechazar:
+                    decision = "aprobada" if pulsado_aprobar else "rechazada"
+                    try:
+                        decisiones.guardar_decision(anomalia, decision, operador, comentario)
+                        metricas.registrar_decision(decision)
+                        st.toast(f"Decisión guardada: {decision}")
+                        st.rerun()
+                    except Exception as error:
+                        metricas.registrar_error("decisiones")
+                        st.error(f"No se pudo guardar la decisión: {error}")
 
     if st.button("🧭 Generar informe de situación con IA", disabled=not anomalias):
         with st.spinner("La IA está revisando las anomalías y el protocolo..."):
@@ -164,6 +214,15 @@ with pestana_situacion:
         with st.container(border=True):
             st.markdown(st.session_state.informe["respuesta"])
             st.caption("🔧 herramientas: " + ", ".join(st.session_state.informe["herramientas"]))
+
+    st.subheader("📒 Registro de decisiones")
+    st.caption("Quién decidió qué y cuándo. La IA propone; la decisión es siempre de una persona.")
+    if registro.empty:
+        st.info("Aún no hay decisiones registradas.")
+    else:
+        vista = registro.drop(columns=["accion"]).copy()
+        vista["decidido_en"] = vista["decidido_en"].map(datos.hora_espana)
+        st.dataframe(vista, hide_index=True, width="stretch")
 
 # ---------- Alertas ----------
 with pestana_alertas:

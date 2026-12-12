@@ -10,7 +10,8 @@ Proyecto final de Programación Avanzada. Centro de control de la red ferroviari
 - muestra un **mapa, alertas, retrasos e incidencias** en una interfaz web;
 - **detecta anomalías** (retrasos anómalos, retrasos que se propagan, retrasos generalizados e
   incidencias que afectan a varios servicios) y genera con IA un **informe de situación** que las
-  explica, consulta el protocolo y **propone acciones**;
+  explica, consulta el protocolo y **propone acciones**, que una **persona aprueba o rechaza**
+  (aprobación humana con registro de decisiones);
 - incluye un **asistente de IA** (agente con herramientas) que responde en lenguaje natural,
   con **guardrails** y **RAG con fuentes citadas** sobre normativa de viajeros;
 - publica sus herramientas de solo lectura en un **servidor MCP** para que otras aplicaciones de IA
@@ -30,6 +31,7 @@ flowchart LR
     DB --> AN["Detector de anomalías<br/>src/agents/anomalias.py"]
     AN --> INF["Informe de situación<br/>IA + protocolo (RAG)"]
     INF --> UI
+    UI -->|aprobar / rechazar| DEC[("Registro de decisiones")]
     UI --> G{"Guardrails"}
     G -->|datos| AG["Agente LangChain<br/>+ herramientas SQL"]
     G -->|normativa| RAG["RAG<br/>ChromaDB + fuentes"]
@@ -44,11 +46,12 @@ flowchart LR
 | Base de datos | PostgreSQL 16 (Docker), SQLAlchemy, psycopg | `src/db.py` |
 | Agente de IA | LangChain `create_agent`, Ollama (`llama3.2:3b`) | `src/agents/` |
 | Anomalías e informe | reglas en pandas + IA + RAG | `src/agents/anomalias.py`, `informe.py` |
+| Aprobación humana | SQLAlchemy (tabla `decisiones`) | `src/agents/decisiones.py` |
 | Servidor MCP | MCP Python SDK (FastMCP) | `src/servidor_mcp/` |
 | RAG | ChromaDB, embeddings `bge-m3` | `src/rag/`, `docs/fuentes/` |
 | Interfaz | Streamlit, Plotly (mapa) | `src/ui/` |
 | Monitorización | prometheus_client, Prometheus, Grafana | `src/monitoring/`, `observabilidad/` |
-| Calidad y CI/CD | pytest (47 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
+| Calidad y CI/CD | pytest (55 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
 | Infraestructura (IaC) | Terraform, AWS EC2 | `infra/` |
 
 ## Puesta en marcha
@@ -120,6 +123,15 @@ IA redacta: resumen, situaciones detectadas y **acciones propuestas** citando el
 propuestas: la IA no ejecuta nada y decide siempre una persona. El agente del chat también puede
 usar la herramienta `detectar_anomalias`.
 
+### Aprobación humana (*human in the loop*)
+En la pestaña **Situación**, cada anomalía muestra la **acción que marca el protocolo** vigente
+(se lee de `docs/fuentes/protocolo-centro-control.md`, la misma fuente que usa el RAG) con dos
+botones: **✅ Aprobar** y **❌ Rechazar**, más un comentario opcional. Cada decisión se guarda en la
+tabla `decisiones` de PostgreSQL (quién, qué, cuándo y por qué) y se ve en el **Registro de
+decisiones** y en Grafana (`decisiones_operador_total`). La IA y el servidor MCP solo tienen
+herramientas de lectura: **no pueden decidir ni ejecutar acciones**; eso queda siempre en manos de
+una persona.
+
 ### Asistente de IA
 - **Agente con herramientas** (`src/agents/herramientas.py`): 5 consultas SQL fijas y de solo
   lectura (resumen de la red, trenes más retrasados, retraso por producto, buscar tren,
@@ -147,7 +159,8 @@ python -m src.servidor_mcp.probar   # cliente de ejemplo: lista las herramientas
 ### Monitorización
 Métricas del **sistema**: `llm_calls_total` (peticiones por ruta: agente, rag, informe, bloqueada,
 error), `llm_latency_seconds` (latencia), `errores_total` (errores por componente: asistente,
-informe, etl, datos), `llm_tokens_total` (uso del modelo), `guardrail_bloqueos_total`,
+informe, etl, datos, decisiones), `decisiones_operador_total` (acciones aprobadas o rechazadas por
+una persona), `llm_tokens_total` (uso del modelo), `guardrail_bloqueos_total`,
 `agente_herramientas_total` y `etl_ejecuciones_total`.
 Métricas de los **datos** (cada 30 s): `trenes_circulando`, `retraso_medio_minutos`,
 `trenes_con_retraso`, `alertas_retraso`, `incidencias`, `datos_antiguedad_segundos` (frescura)
@@ -157,7 +170,7 @@ Métricas de los **datos** (cada 30 s): `trenes_circulando`, `retraso_medio_minu
 ## Tests y CI/CD
 
 ```powershell
-pytest            # 47 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
+pytest            # 55 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
 ruff check .      # estilo del código
 ```
 
@@ -165,7 +178,7 @@ En cada `push` a `main`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta tre
 
 | Trabajo | Qué hace |
 |---|---|
-| Ruff + Pytest | estilo del código y los 47 tests |
+| Ruff + Pytest | estilo del código y los 55 tests |
 | Terraform (IaC) | `terraform fmt -check` y `terraform validate` de `infra/terraform` |
 | Imagen Docker | si los dos anteriores pasan, construye la imagen y la **publica** en `ghcr.io/sangamayris-web/centro-control-ferroviario` (etiquetas `latest` y el commit). Este es el **CD**: cada versión aprobada queda lista para desplegar |
 
@@ -194,8 +207,11 @@ no generar costes: ver [infra/README.md](infra/README.md).
 - Solo una parte de las posiciones tiene GPS real (el resto son estimadas por la fuente) y las
   incidencias llegan sin causa ni hora de inicio: son limitaciones de las fuentes de datos.
 - La infraestructura en AWS está definida y validada, pero no desplegada (coste).
+- En el informe de situación la IA puede equivocarse al contar (los números fiables son los de la
+  lista de anomalías, que calcula el código). Por eso la acción se aprueba sobre la propuesta del
+  protocolo y no sobre el texto libre de la IA.
 - Mejoras posibles: alertas automáticas en Grafana, aplicar el Terraform con un `terraform apply`
-  desde el pipeline (con aprobación manual) y un servidor MCP con las herramientas de datos.
+  desde el pipeline (con aprobación manual) e inicio de sesión real para identificar al operador.
 
 ## Estructura
 
@@ -204,7 +220,7 @@ src/
   config.py        configuración (lee .env)
   db.py            conexión a PostgreSQL
   ingest/          clientes de las APIs, limpieza y ETL
-  agents/          agente, herramientas y guardrails
+  agents/          agente, herramientas, guardrails, anomalías, informe y decisiones
   rag/             carga, fragmentado e índice de documentos
   ui/              interfaz Streamlit
   monitoring/      métricas Prometheus

@@ -43,10 +43,10 @@ HERRAMIENTAS_USADAS = Counter(
 ETL_EJECUCIONES = Counter("etl_ejecuciones_total", "Ejecuciones del ETL", ["resultado"])
 ERRORES = Counter(
     "errores_total", "Errores del sistema por componente", ["componente"]
-)  # componente = asistente | informe | etl | datos
+)  # componente = asistente | informe | etl | datos | decisiones
 
 # Se crean a 0 desde el principio: así Grafana muestra "0" y no "No data".
-for _componente in ("asistente", "informe", "etl", "datos"):
+for _componente in ("asistente", "informe", "etl", "datos", "decisiones"):
     ERRORES.labels(componente=_componente)
 for _motivo in ("vacia", "demasiado_larga", "ataque", "saludo", "fuera_de_tema"):
     GUARDRAIL_BLOQUEOS.labels(motivo=_motivo)
@@ -73,11 +73,23 @@ TIPOS_ANOMALIA = (
 ANOMALIAS = Gauge("anomalias_detectadas", "Anomalías detectadas ahora en la red", ["tipo"])
 for _tipo in TIPOS_ANOMALIA:
     ANOMALIAS.labels(tipo=_tipo)
+DECISIONES = Counter(
+    "decisiones_operador_total",
+    "Acciones propuestas aprobadas o rechazadas por una persona",
+    ["decision"],
+)
+for _decision in ("aprobada", "rechazada"):
+    DECISIONES.labels(decision=_decision)
 
 
 def registrar_error(componente: str) -> None:
     """Suma 1 al contador de errores de un componente (asistente, informe, etl, datos)."""
     ERRORES.labels(componente=componente).inc()
+
+
+def registrar_decision(decision: str) -> None:
+    """Cuenta una decisión de la persona que opera (aprobada o rechazada)."""
+    DECISIONES.labels(decision=decision).inc()
 
 
 def actualizar_anomalias(anomalias: list[dict]) -> None:

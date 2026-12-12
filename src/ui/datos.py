@@ -12,6 +12,14 @@ UMBRAL_ROJA = 60
 COLORES_ALERTA = {"verde": "#2e9e4f", "amarilla": "#f2b705", "roja": "#d62728"}
 
 
+def hora_espana(momento) -> str:
+    """Convierte una fecha (en UTC o con zona horaria) a texto en hora de España."""
+    fecha = pd.Timestamp(momento)
+    if fecha.tzinfo is None:  # sin zona: la base de datos la guarda en UTC
+        fecha = fecha.tz_localize("UTC")
+    return fecha.tz_convert("Europe/Madrid").strftime("%d/%m/%Y %H:%M")
+
+
 def nivel_alerta(retraso_min) -> str:
     """Devuelve 'verde', 'amarilla' o 'roja' según los minutos de retraso."""
     if retraso_min is None or pd.isna(retraso_min) or retraso_min < UMBRAL_AMARILLA:
