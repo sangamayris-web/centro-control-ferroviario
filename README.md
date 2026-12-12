@@ -4,7 +4,8 @@
 ![Python](https://img.shields.io/badge/python-3.13-blue)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-green)
 
-Proyecto final de Programación Avanzada. Centro de control de la red ferroviaria española que:
+Proyecto final de la asignatura Programación Avanzada del **Máster Universitario en Inteligencia
+Artificial con AWS** (Universidad Camilo José Cela), por **Yris Jackelin Sangama Romero**. Centro de control de la red ferroviaria española que:
 
 - **descarga datos reales** de trenes (posición, retraso) e incidencias y los guarda en PostgreSQL;
 - muestra un **mapa, alertas, retrasos e incidencias** en una interfaz web;
@@ -113,8 +114,8 @@ y los añade a PostgreSQL con su hora de carga (`cargado_en`), de modo que hay h
 Tablas: `posiciones`, `retrasos` e `incidencias`.
 
 ### Interfaz
-Pestañas **Mapa** (trenes coloreados por nivel de alerta), **Situación** (anomalías e informe
-de la IA), **Alertas** (retrasos de 60 min o más
+Pestañas **Mapa** (trenes coloreados por nivel de alerta), **Situación** (anomalías, informe
+de la IA y aprobación humana de las acciones propuestas), **Alertas** (retrasos de 60 min o más
 e incidencias que afectan a la circulación), **Retrasos**, **Incidencias** y **Asistente IA**.
 Niveles de alerta del protocolo v2: verde (< 15 min), amarilla (15-59 min) y roja (≥ 60 min).
 
@@ -250,6 +251,12 @@ docker-compose.yml PostgreSQL, Prometheus, Grafana y la app
 - Datos originales: **Renfe** y **ADIF**.
 - [RadarDeTrenes](https://radardetrenes.com): API de posiciones de la flota en tiempo real.
 - [Trenalia](https://trenalia.org): API de retrasos e incidencias (datos abiertos CC BY 4.0).
+
+## Autora
+
+**Yris Jackelin Sangama Romero**<br>
+Máster Universitario en Inteligencia Artificial con AWS · Universidad Camilo José Cela<br>
+[LinkedIn](https://www.linkedin.com/in/yris-jackelin-sangama-romero-spain)
 
 ## Licencia
 
