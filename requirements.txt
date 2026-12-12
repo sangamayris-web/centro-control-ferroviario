@@ -22,6 +22,9 @@ streamlit==1.*
 # Paso 3b: monitorizacion
 prometheus-client==0.*
 
+# Servidor MCP (herramientas para otras aplicaciones de IA). Versión 1 = FastMCP, como en el lab 3
+mcp==1.*
+
 # Calidad de codigo y tests
 pytest==8.*
 ruff

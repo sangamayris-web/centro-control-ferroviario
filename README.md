@@ -13,6 +13,8 @@ Proyecto final de Programación Avanzada. Centro de control de la red ferroviari
   explica, consulta el protocolo y **propone acciones**;
 - incluye un **asistente de IA** (agente con herramientas) que responde en lenguaje natural,
   con **guardrails** y **RAG con fuentes citadas** sobre normativa de viajeros;
+- publica sus herramientas de solo lectura en un **servidor MCP** para que otras aplicaciones de IA
+  puedan consultar la red;
 - **monitoriza** el sistema y la calidad de los datos con Prometheus y Grafana;
 - se ejecuta con **Docker** y tiene **CI/CD** con GitHub Actions (tests + estilo + imagen Docker
   publicada en GitHub Container Registry);
@@ -42,10 +44,11 @@ flowchart LR
 | Base de datos | PostgreSQL 16 (Docker), SQLAlchemy, psycopg | `src/db.py` |
 | Agente de IA | LangChain `create_agent`, Ollama (`llama3.2:3b`) | `src/agents/` |
 | Anomalías e informe | reglas en pandas + IA + RAG | `src/agents/anomalias.py`, `informe.py` |
+| Servidor MCP | MCP Python SDK (FastMCP) | `src/servidor_mcp/` |
 | RAG | ChromaDB, embeddings `bge-m3` | `src/rag/`, `docs/fuentes/` |
 | Interfaz | Streamlit, Plotly (mapa) | `src/ui/` |
 | Monitorización | prometheus_client, Prometheus, Grafana | `src/monitoring/`, `observabilidad/` |
-| Calidad y CI/CD | pytest (44 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
+| Calidad y CI/CD | pytest (47 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
 | Infraestructura (IaC) | Terraform, AWS EC2 | `infra/` |
 
 ## Puesta en marcha
@@ -131,6 +134,16 @@ usar la herramienta `detectar_anomalias`.
      emails, teléfonos y DNI de la respuesta.
   3. *Datos*: SQL de solo lectura con parámetros y filtro de documentos vigentes.
 
+### Servidor MCP
+`src/servidor_mcp/servidor.py` publica con **MCP** (Model Context Protocol) 6 herramientas de solo
+lectura: `resumen_red`, `trenes_mas_retrasados`, `buscar_tren`, `incidencias_actuales`,
+`detectar_anomalias` y `buscar_normativa`. Cualquier cliente MCP (Claude Desktop, VS Code, otro
+agente) puede usarlas sin acceso a la base de datos ni al código.
+
+```powershell
+python -m src.servidor_mcp.probar   # cliente de ejemplo: lista las herramientas y usa dos
+```
+
 ### Monitorización
 Métricas del **sistema**: `llm_calls_total` (peticiones por ruta: agente, rag, informe, bloqueada,
 error), `llm_latency_seconds` (latencia), `errores_total` (errores por componente: asistente,
@@ -144,7 +157,7 @@ Métricas de los **datos** (cada 30 s): `trenes_circulando`, `retraso_medio_minu
 ## Tests y CI/CD
 
 ```powershell
-pytest            # 44 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
+pytest            # 47 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
 ruff check .      # estilo del código
 ```
 
@@ -152,7 +165,7 @@ En cada `push` a `main`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta tre
 
 | Trabajo | Qué hace |
 |---|---|
-| Ruff + Pytest | estilo del código y los 44 tests |
+| Ruff + Pytest | estilo del código y los 47 tests |
 | Terraform (IaC) | `terraform fmt -check` y `terraform validate` de `infra/terraform` |
 | Imagen Docker | si los dos anteriores pasan, construye la imagen y la **publica** en `ghcr.io/sangamayris-web/centro-control-ferroviario` (etiquetas `latest` y el commit). Este es el **CD**: cada versión aprobada queda lista para desplegar |
 
@@ -195,6 +208,7 @@ src/
   rag/             carga, fragmentado e índice de documentos
   ui/              interfaz Streamlit
   monitoring/      métricas Prometheus
+  servidor_mcp/    servidor MCP con las herramientas de solo lectura
 docs/fuentes/      documentos para el RAG
 observabilidad/    configuración de Prometheus y Grafana (panel)
 notebooks/         exploración de datos (EDA) y pruebas de SQL
