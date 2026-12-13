@@ -1,0 +1,108 @@
+# Alertas automáticas de Grafana: se cargan solas al arrancar (como el panel).
+# Cada regla: A = consulta a Prometheus, B = último valor, C = ¿supera el umbral?
+# Se ven en Grafana > Alerting > Alert rules (verde = normal, rojo = "Firing", alerta activa).
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Centro de control
+    folder: Centro de control ferroviario
+    interval: 1m
+    rules:
+      - uid: muchos-trenes-alerta-roja
+        title: Muchos trenes en alerta roja
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: sum(alertas_retraso{nivel="roja"})
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [4] }
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: { gravedad: alta }
+        annotations:
+          summary: Hay 5 o más trenes con 60 minutos o más de retraso (protocolo v2, alerta roja).
+
+      - uid: datos-sin-actualizar
+        title: Datos sin actualizar
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: max(datos_antiguedad_segundos)
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [900] }
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels: { gravedad: media }
+        annotations:
+          summary: La última carga de datos tiene más de 15 minutos. ¿Falla la descarga automática?
+
+      - uid: errores-del-sistema
+        title: Errores del sistema
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: sum(increase(errores_total[10m]))
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { gravedad: media }
+        annotations:
+          summary: Algún componente (asistente, informe, ETL, datos o decisiones) ha fallado en los últimos 10 minutos.

@@ -72,6 +72,10 @@ services:
       POSTGRES_PORT: "5432"
       # Ollama sigue en tu PC: desde Docker se llega a él por host.docker.internal
       OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # Al arrancar crea el índice del RAG (si falta) y descarga datos cada 5 min: un único comando
+      ETL_AUTOMATICO: "true"
+      ETL_INTERVALO_MIN: "5"
+      LOG_FORMAT: json
     ports:
       - "8501:8501"
       - "8000:8000"

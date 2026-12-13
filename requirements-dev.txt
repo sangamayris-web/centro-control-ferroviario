@@ -1,0 +1,11 @@
+# Dependencias para DESARROLLAR: la app + tests, estilo y notebooks.
+# Instalar con:  pip install -r requirements-dev.txt
+-r requirements.txt
+
+# Calidad de codigo y tests
+pytest==8.*
+ruff
+
+# Notebooks de Jupyter (exploracion de datos)
+ipykernel
+nbformat

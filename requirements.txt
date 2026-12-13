@@ -1,10 +1,11 @@
-# Paso 1: datos y exploracion
+# Dependencias de la APP (lo que se instala dentro de la imagen Docker).
+# Para desarrollar (tests, ruff, Jupyter) instala requirements-dev.txt.
+
+# Paso 1: datos
 httpx==0.28.*
 pandas==2.*
 python-dotenv==1.*
 plotly==6.*
-ipykernel
-nbformat
 
 # Base de datos (lo usaremos en el siguiente paso)
 sqlalchemy==2.*
@@ -24,7 +25,3 @@ prometheus-client==0.*
 
 # Servidor MCP (herramientas para otras aplicaciones de IA). Versión 1 = FastMCP, como en el lab 3
 mcp==1.*
-
-# Calidad de codigo y tests
-pytest==8.*
-ruff

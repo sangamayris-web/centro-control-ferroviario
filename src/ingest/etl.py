@@ -211,5 +211,8 @@ def ejecutar(engine: Engine | None = None) -> dict[str, int]:
 
 
 if __name__ == "__main__":
+    from src import logs
+
+    logs.configurar()
     resumen = ejecutar()
     log.info("ETL terminado: %s", resumen)

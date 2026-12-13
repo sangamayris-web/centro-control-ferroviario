@@ -16,9 +16,11 @@ import pandas as pd  # noqa: E402
 import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from src import logs  # noqa: E402
 from src.agents import decisiones  # noqa: E402
 from src.agents.agente import crear_agente, crear_modelo, preguntar  # noqa: E402
 from src.agents.informe import generar_informe  # noqa: E402
+from src.ingest import programador  # noqa: E402
 from src.monitoring import metricas  # noqa: E402
 from src.ui import datos  # noqa: E402
 
@@ -49,7 +51,15 @@ def iniciar_metricas():
     return metricas.iniciar()
 
 
+@st.cache_resource
+def iniciar_descarga_automatica():
+    """Descarga datos nuevos cada pocos minutos en segundo plano (una sola vez)."""
+    logs.configurar()  # texto o JSON según LOG_FORMAT
+    return programador.iniciar()
+
+
 iniciar_metricas()
+iniciar_descarga_automatica()
 
 # ---------- Barra lateral ----------
 with st.sidebar:
@@ -70,6 +80,12 @@ with st.sidebar:
             st.error(f"El ETL falló: {error}")
     if st.button("♻️ Recargar panel", width="stretch"):
         st.cache_data.clear()
+    if programador.activado():
+        ultima = programador.estado["ultima"]
+        texto = f"última {datos.hora_espana(ultima)[-5:]}" if ultima else "primera en curso"
+        st.caption(f"🔁 Descarga automática cada {programador.intervalo_minutos()} min · {texto}")
+        if programador.estado["ultimo_error"]:
+            st.caption("⚠️ La última descarga automática falló: se reintentará sola.")
     operador = st.text_input(
         "👤 Persona de turno",
         value="Operador de turno",

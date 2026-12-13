@@ -62,7 +62,7 @@ flowchart LR
 | RAG | ChromaDB, embeddings `bge-m3` | `src/rag/`, `docs/fuentes/` |
 | Interfaz | Streamlit, Plotly (mapa) | `src/ui/` |
 | Monitorización | prometheus_client, Prometheus, Grafana | `src/monitoring/`, `observabilidad/` |
-| Calidad y CI/CD | pytest (55 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
+| Calidad y CI/CD | pytest (69 tests), ruff, GitHub Actions, GHCR | `tests/`, `.github/workflows/` |
 | Infraestructura (IaC) | Terraform, AWS EC2 | `infra/` |
 
 ## Puesta en marcha
@@ -73,14 +73,16 @@ Requisitos: Python 3.13, Docker Desktop y [Ollama](https://ollama.com) instalado
 # 1. Preparar (una sola vez)
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # app + tests + Jupyter
 copy .env.example .env            # y rellenar las contraseñas
 ollama pull llama3.2:3b           # modelo de lenguaje
 ollama pull bge-m3                # modelo de embeddings para el RAG
 docker compose up -d              # PostgreSQL + Prometheus + Grafana
-python -m src.ingest.etl          # primera carga de datos
-python -m src.rag.almacen         # índice de documentos (data/chroma)
 ```
+
+No hace falta cargar datos ni crear el índice del RAG a mano: al arrancar, la app crea el índice
+si falta y **descarga datos sola cada 5 minutos** (`ETL_INTERVALO_MIN`). También se pueden lanzar
+a mano con `python -m src.ingest.etl` y `python -m src.rag.almacen`.
 
 **Opción A: desarrollo** (la app en tu Python local)
 
@@ -95,6 +97,11 @@ streamlit run src/ui/app.py
 docker compose --profile app up -d --build
 ```
 
+Con este **único comando** se levanta todo: base de datos, app, Prometheus y Grafana; la app
+espera a que PostgreSQL esté listo (`healthcheck`), crea el índice del RAG, empieza a descargar
+datos y escribe sus logs en JSON (`docker compose logs app`). La imagen solo lleva las
+dependencias de la app (`requirements.txt`); las de desarrollo están en `requirements-dev.txt`.
+
 En los dos casos, Ollama se queda en el PC (dentro de Docker se le llama por
 `host.docker.internal`). Para parar: `docker compose --profile app stop`.
 
@@ -108,10 +115,13 @@ En los dos casos, Ollama se queda en el PC (dentro de Docker se le llama por
 ## Funcionalidades
 
 ### Datos (ETL)
-`python -m src.ingest.etl` (o el botón **Descargar datos nuevos** de la app) descarga la flota
+La app descarga datos **automáticamente cada 5 minutos** en segundo plano
+(`src/ingest/programador.py`; 3 peticiones por vuelta, muy por debajo del límite de 10 por minuto
+de RadarDeTrenes). También con `python -m src.ingest.etl` o el botón **Descargar datos nuevos**. Descarga la flota
 en tiempo real, los trenes con retraso y las incidencias, limpia los datos (fechas, tipos, nulos)
 y los añade a PostgreSQL con su hora de carga (`cargado_en`), de modo que hay histórico.
-Tablas: `posiciones`, `retrasos` e `incidencias`.
+Tablas: `posiciones`, `retrasos` e `incidencias`. Si una API falla de forma pasajera (429, 5xx,
+tiempo agotado) se **reintenta** hasta 3 veces esperando cada vez más (y respetando `Retry-After`).
 
 ### Interfaz
 Pestañas **Mapa** (trenes coloreados por nivel de alerta), **Situación** (anomalías, informe
@@ -157,6 +167,19 @@ una persona.
      emails, teléfonos y DNI de la respuesta.
   3. *Datos*: SQL de solo lectura con parámetros y filtro de documentos vigentes.
 
+### Evaluación del asistente
+`src/agents/evaluar.py` tiene 24 preguntas con su respuesta esperada (como un examen con
+solucionario): 11 que los guardrails deben bloquear, 6 que van a documentos (RAG) y 7 que deben
+usar una herramienta concreta. La parte sin IA (guardrails y router) se comprueba en cada push;
+la parte con el modelo real mide qué herramienta elige y cuánto tarda:
+
+```powershell
+python -m src.agents.evaluar   # resultado en docs/evaluacion.md
+```
+
+Resultados: [docs/evaluacion.md](docs/evaluacion.md). También recoge límites conocidos del filtro
+por palabras (por ejemplo, «llaves» contiene «ave»).
+
 ### Servidor MCP
 `src/servidor_mcp/servidor.py` publica con **MCP** (Model Context Protocol) 6 herramientas de solo
 lectura: `resumen_red`, `trenes_mas_retrasados`, `buscar_tren`, `incidencias_actuales`,
@@ -177,11 +200,16 @@ Métricas de los **datos** (cada 30 s): `trenes_circulando`, `retraso_medio_minu
 `trenes_con_retraso`, `alertas_retraso`, `incidencias`, `datos_antiguedad_segundos` (frescura)
 `posiciones_gps_ratio` (calidad: proporción de posiciones con GPS real) y `anomalias_detectadas`
 (por tipo).
+**Alertas automáticas** (`observabilidad/grafana/provisioning/alerting/alertas.yml`, se cargan solas
+en Grafana > Alerting): 5 o más trenes en alerta roja, datos sin actualizar más de 15 min y errores
+del sistema en los últimos 10 min.
+Logs: con `LOG_FORMAT=json` (el valor en Docker) cada evento es una línea JSON con hora, nivel,
+componente y mensaje, lista para herramientas de logs.
 
 ## Tests y CI/CD
 
 ```powershell
-pytest            # 55 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
+pytest            # 69 tests: no necesitan Ollama ni PostgreSQL (usan datos y modelos falsos)
 ruff check .      # estilo del código
 ```
 
@@ -189,7 +217,7 @@ En cada `push` a `main`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta tre
 
 | Trabajo | Qué hace |
 |---|---|
-| Ruff + Pytest | estilo del código y los 55 tests |
+| Ruff + Pytest | estilo del código, los 69 tests y la evaluación sin IA del asistente |
 | Terraform (IaC) | `terraform fmt -check` y `terraform validate` de `infra/terraform` |
 | Imagen Docker | si los dos anteriores pasan, construye la imagen y la **publica** en `ghcr.io/sangamayris-web/centro-control-ferroviario` (etiquetas `latest` y el commit). Este es el **CD**: cada versión aprobada queda lista para desplegar |
 
@@ -221,7 +249,9 @@ no generar costes: ver [infra/README.md](infra/README.md).
 - En el informe de situación la IA puede equivocarse al contar (los números fiables son los de la
   lista de anomalías, que calcula el código). Por eso la acción se aprueba sobre la propuesta del
   protocolo y no sobre el texto libre de la IA.
-- Mejoras posibles: alertas automáticas en Grafana, aplicar el Terraform con un `terraform apply`
+- La descarga automática corre dentro de la app: si hubiera varias copias de la app, cada una
+  descargaría por su cuenta. En producción iría en un servicio aparte (o un programador en la nube).
+- Mejoras posibles: enviar las alertas de Grafana por correo o Telegram, aplicar el Terraform con un `terraform apply`
   desde el pipeline (con aprobación manual) e inicio de sesión real para identificar al operador.
 
 ## Estructura
@@ -229,14 +259,16 @@ no generar costes: ver [infra/README.md](infra/README.md).
 ```
 src/
   config.py        configuración (lee .env)
+  logs.py          logs en texto o JSON
   db.py            conexión a PostgreSQL
-  ingest/          clientes de las APIs, limpieza y ETL
-  agents/          agente, herramientas, guardrails, anomalías, informe y decisiones
+  ingest/          clientes de las APIs (con reintentos), limpieza, ETL y descarga automática
+  agents/          agente, herramientas, guardrails, anomalías, informe, decisiones y evaluación
   rag/             carga, fragmentado e índice de documentos
   ui/              interfaz Streamlit
   monitoring/      métricas Prometheus
   servidor_mcp/    servidor MCP con las herramientas de solo lectura
 docs/fuentes/      documentos para el RAG
+docs/evaluacion.md resultados de la evaluación del asistente
 observabilidad/    configuración de Prometheus y Grafana (panel)
 notebooks/         exploración de datos (EDA) y pruebas de SQL
 tests/             tests automáticos

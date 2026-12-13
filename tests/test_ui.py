@@ -89,6 +89,7 @@ GUARDADAS = Guardadas()
 
 
 def preparar_app(monkeypatch):
+    monkeypatch.setenv("ETL_AUTOMATICO", "false")  # en los tests no se descarga nada de internet
     monkeypatch.setattr(datos, "posiciones_actuales", posiciones_falsas)
     monkeypatch.setattr(datos, "retrasos_actuales", retrasos_falsos)
     monkeypatch.setattr(datos, "incidencias_actuales", incidencias_falsas)

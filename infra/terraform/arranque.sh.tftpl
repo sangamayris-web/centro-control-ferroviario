@@ -32,8 +32,5 @@ mkdir -p data && chmod -R a+rwX data
 docker pull ${imagen_app}
 docker tag ${imagen_app} centro-control-ferroviario:latest
 
-# 5. Arrancar todo con un solo comando, crear el índice RAG y la primera carga
+# 5. Arrancar todo con un solo comando (la app crea el índice RAG y descarga datos sola)
 docker compose --profile app up -d --no-build
-sleep 20
-docker compose exec -T app python -m src.rag.almacen
-docker compose exec -T app python -m src.ingest.etl
