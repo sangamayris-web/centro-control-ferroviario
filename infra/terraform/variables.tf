@@ -2,7 +2,7 @@
 # Se pueden dar en un archivo terraform.tfvars (que NO se sube a GitHub).
 
 variable "region" {
-  description = "Región de AWS. eu-south-2 es Madrid."
+  description = "Región de AWS. eu-south-2 es España (Aragón)."
   type        = string
   default     = "eu-south-2"
 }
