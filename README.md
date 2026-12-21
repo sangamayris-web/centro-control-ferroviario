@@ -4,7 +4,7 @@
 ![Python](https://img.shields.io/badge/python-3.13-blue)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-green)
 
-Proyecto final de la asignatura Programación Avanzada del **Máster Universitario en Inteligencia
+Proyecto final de la asignatura Programación Avanzada y Entornos de Desarrollo para la IA del **Máster Universitario en Inteligencia
 Artificial con AWS** (Universidad Camilo José Cela), por **Yris Jackelin Sangama Romero**. Centro de control de la red ferroviaria española que:
 
 - **descarga datos reales** de trenes (posición, retraso) e incidencias y los guarda en PostgreSQL;
@@ -21,6 +21,9 @@ Artificial con AWS** (Universidad Camilo José Cela), por **Yris Jackelin Sangam
 - se ejecuta con **Docker** y tiene **CI/CD** con GitHub Actions (tests + estilo + imagen Docker
   publicada en GitHub Container Registry);
 - define su **infraestructura como código** con Terraform (servidor en AWS, validado en el CI).
+
+🎥 **Vídeo demo (6 min):** https://youtu.be/t-jZqrJ16-M
+
 
 ## Capturas
 
